@@ -5,23 +5,34 @@ export type PointObservations = {
   lstCelsius: number[];
 };
 
-/** Compute temporal min / median / max. Median averages the two middle values for even counts. */
+/**
+ * Compute per-point mean and sample standard deviation (n − 1).
+ * A single valid observation has zero spread.
+ */
 export function computeStat(values: number[]): Stat {
   const finite = values.filter((v) => Number.isFinite(v));
-  if (finite.length === 0) {
-    return { min: null, median: null, max: null };
+  const count = finite.length;
+  if (count === 0) {
+    return { mean: null, sd: null };
   }
-  const sorted = [...finite].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const median =
-    sorted.length % 2 === 1
-      ? sorted[middle]
-      : (sorted[middle - 1] + sorted[middle]) / 2;
+
+  let sum = 0;
+  for (const value of finite) sum += value;
+  const mean = sum / count;
+
+  if (count === 1) {
+    return { mean, sd: 0 };
+  }
+
+  let squaredDiffSum = 0;
+  for (const value of finite) {
+    const diff = value - mean;
+    squaredDiffSum += diff * diff;
+  }
 
   return {
-    min: sorted[0],
-    median,
-    max: sorted[sorted.length - 1],
+    mean,
+    sd: Math.sqrt(squaredDiffSum / (count - 1)),
   };
 }
 

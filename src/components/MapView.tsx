@@ -1,22 +1,22 @@
 import { useEffect, useRef } from "react";
-import Basemap from "@arcgis/core/Basemap.js";
 import Graphic from "@arcgis/core/Graphic.js";
 import Point from "@arcgis/core/geometry/Point.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import ImageryLayer from "@arcgis/core/layers/ImageryLayer.js";
-import TileLayer from "@arcgis/core/layers/TileLayer.js";
-import VectorTileLayer from "@arcgis/core/layers/VectorTileLayer.js";
 import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 import type Polyline from "@arcgis/core/geometry/Polyline.js";
 import type EsriMap from "@arcgis/core/Map.js";
 import type EsriMapView from "@arcgis/core/views/MapView.js";
 import "@arcgis/map-components/components/arcgis-map";
 import { HONG_KONG_VIEW } from "../config";
+import { createBasemap, type BasemapId } from "../lib/basemaps";
 import { toLonLatPath } from "../lib/geo";
 import type { LonLat } from "../types";
 
 export type MapViewProps = {
   serviceUrl: string;
+  /** Selected basemap. Changing it replaces the map basemap only. */
+  basemapId: BasemapId;
   /** Increment to start a new polyline draw. */
   drawRequestId: number;
   /** Sample point currently hovered in the chart, highlighted on the map. */
@@ -27,36 +27,13 @@ export type MapViewProps = {
 };
 
 /**
- * Esri "Imagery Hybrid" basemap: World Imagery with the vector Hybrid
- * Reference Layer (boundaries, places, roads and labels), matching the
- * current Esri Imagery Hybrid web map. Uses public ArcGIS Online services so
- * it loads without an API key in proxy mode.
- */
-function createHybridBasemap(): Basemap {
-  return new Basemap({
-    title: "Imagery Hybrid",
-    baseLayers: [
-      new TileLayer({
-        url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer",
-        title: "World Imagery",
-      }),
-    ],
-    referenceLayers: [
-      new VectorTileLayer({
-        url: "https://www.arcgis.com/sharing/rest/content/items/30d6b8271e1849cd9c3042060001f425/resources/styles/root.json",
-        title: "Hybrid Reference Layer",
-      }),
-    ],
-  });
-}
-
-/**
- * Map component with the Hong Kong default view, an imagery hybrid basemap,
+ * Map component with the Hong Kong default view, a selectable basemap,
  * the hidden-by-default Landsat imagery layer, the Transect graphics layer
  * and polyline SketchViewModel.
  */
 export function MapView({
   serviceUrl,
+  basemapId,
   drawRequestId,
   hoveredPoint,
   onReady,
@@ -74,8 +51,14 @@ export function MapView({
 
   useEffect(() => {
     const element = mapElementRef.current;
-    if (element) element.basemap = createHybridBasemap();
-  }, []);
+    if (!element) return;
+    const basemap = createBasemap(basemapId);
+    if (element.map) {
+      element.map.basemap = basemap;
+    } else {
+      element.basemap = basemap;
+    }
+  }, [basemapId]);
 
   const handleViewReady = (event: CustomEvent) => {
     if (initializedRef.current) return;

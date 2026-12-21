@@ -8,36 +8,30 @@ import {
 import type { TransectPoint } from "../src/types";
 
 describe("computeStat", () => {
-  it("computes min, median and max for odd counts", () => {
-    expect(computeStat([0.4, 0.1, 0.7])).toEqual({
-      min: 0.1,
-      median: 0.4,
-      max: 0.7,
-    });
+  it("computes mean and sample SD for odd counts", () => {
+    const stat = computeStat([0.4, 0.1, 0.7]);
+    expect(stat.mean).toBeCloseTo(0.4, 12);
+    expect(stat.sd).toBeCloseTo(0.3, 12);
   });
 
-  it("averages the two middle values for even counts", () => {
-    expect(computeStat([4, 1, 3, 2])).toEqual({
-      min: 1,
-      median: 2.5,
-      max: 4,
-    });
+  it("uses n − 1 for the sample SD of even counts", () => {
+    const stat = computeStat([4, 1, 3, 2]);
+    expect(stat.mean).toBe(2.5);
+    expect(stat.sd).toBeCloseTo(Math.sqrt(5 / 3), 12);
   });
 
   it("returns nulls when there are no observations", () => {
-    expect(computeStat([])).toEqual({ min: null, median: null, max: null });
+    expect(computeStat([])).toEqual({ mean: null, sd: null });
     expect(computeStat([Number.NaN, Infinity])).toEqual({
-      min: null,
-      median: null,
-      max: null,
+      mean: null,
+      sd: null,
     });
   });
 
-  it("keeps a single observation for min, median and max", () => {
+  it("keeps a single observation with zero SD", () => {
     expect(computeStat([26.85])).toEqual({
-      min: 26.85,
-      median: 26.85,
-      max: 26.85,
+      mean: 26.85,
+      sd: 0,
     });
   });
 });
@@ -60,31 +54,18 @@ describe("per-point composite reduction", () => {
 
     const results = finalizeResults(points, observations);
     expect(results).toHaveLength(3);
-    expect(results[0].ndvi.min).toBeCloseTo(0.2, 10);
-    expect(results[0].ndvi.median).toBeCloseTo(0.4, 10);
-    expect(results[0].ndvi.max).toBeCloseTo(0.6, 10);
-    expect(results[0].lstCelsius.min).toBe(30);
-    expect(results[0].lstCelsius.median).toBe(33);
-    expect(results[0].lstCelsius.max).toBe(40);
+    expect(results[0].ndvi.mean).toBeCloseTo(0.4, 10);
+    expect(results[0].ndvi.sd).toBeCloseTo(0.2, 10);
+    expect(results[0].lstCelsius.mean).toBe(34);
+    expect(results[0].lstCelsius.sd).toBeCloseTo(Math.sqrt(56 / 3), 10);
 
-    expect(results[1].ndvi).toEqual({ min: -0.1, median: 0, max: 0.1 });
-    expect(results[1].lstCelsius).toEqual({
-      min: 20,
-      median: 20,
-      max: 20,
-    });
+    expect(results[1].ndvi.mean).toBeCloseTo(0, 10);
+    expect(results[1].ndvi.sd).toBeCloseTo(Math.sqrt(0.02), 10);
+    expect(results[1].lstCelsius).toEqual({ mean: 20, sd: 0 });
 
     // No observations at point 2 -> gaps.
-    expect(results[2].ndvi).toEqual({
-      min: null,
-      median: null,
-      max: null,
-    });
-    expect(results[2].lstCelsius).toEqual({
-      min: null,
-      median: null,
-      max: null,
-    });
+    expect(results[2].ndvi).toEqual({ mean: null, sd: null });
+    expect(results[2].lstCelsius).toEqual({ mean: null, sd: null });
   });
 
   it("ignores observations for out-of-range points", () => {

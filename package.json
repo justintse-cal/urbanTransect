@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "ArcGIS Maps SDK for JavaScript app for NDVI and land surface temperature min/median/max composite profiles along a transect in Hong Kong.",
+  "description": "ArcGIS Maps SDK for JavaScript app for NDVI and land surface temperature mean ± 1 SD profiles and Sentinel-2 land cover along a transect in Hong Kong.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

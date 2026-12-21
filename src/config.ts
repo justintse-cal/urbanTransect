@@ -56,8 +56,15 @@ export const FILTER_DEBOUNCE_MS = 450;
 /** Debounce for the cloud-cover slider (ms). */
 export const SLIDER_DEBOUNCE_MS = 150;
 
-export const SCENE_REQUEST_CONCURRENCY = 5;
+export const SCENE_REQUEST_CONCURRENCY = 8;
+export const SCENE_REQUEST_MIN_CONCURRENCY = 2;
+export const SCENE_REQUEST_MAX_CONCURRENCY = 10;
+export const SCENE_REQUEST_INCREASE_AFTER_SUCCESSES = 8;
 export const SCENE_REQUEST_RETRY_DELAY_MS = 300;
+/** Maximum per-scene sample results kept in memory for reuse across filter changes. */
+export const SCENE_CACHE_MAX_ENTRIES = 300;
+/** Minimum time between partial chart updates while scenes are sampled (ms). */
+export const PARTIAL_UPDATE_INTERVAL_MS = 250;
 export const MAX_SCENE_QUERY_PAGES = 20;
 export const SCENE_QUERY_PAGE_SIZE = 1000;
 

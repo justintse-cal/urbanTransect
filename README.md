@@ -1,8 +1,8 @@
 # Urban Transect — NDVI & Land Surface Temperature
 
-Map-centric web app built with the ArcGIS Maps SDK for JavaScript. Draw a transect line, pick a date range and cloud-cover threshold, and see **NDVI** and **Land Surface Temperature (LST, °C)** along the line as a per-pixel temporal composite (min, median, max across Landsat scenes) — shaded min–max bands with median lines overlaid on one chart.
+Map-centric web app built with the ArcGIS Maps SDK for JavaScript. Draw a transect line, pick a date range and cloud-cover threshold, and see **NDVI** and **Land Surface Temperature (LST, °C)** along the line as a per-pixel temporal composite (mean and sample standard deviation across Landsat scenes) — shaded mean ± 1 SD bands with mean lines overlaid on one chart. A Sentinel-2 land-cover bar sits below the chart.
 
-Data source: [Landsat Level-2](https://www.arcgis.com/home/item.html?id=bd6b545b95654d91a0b7faf7b5e010f5) Living Atlas image service (`LandsatC2L2` ImageServer, subscriber content). Access is either through an ArcGIS hosted service proxy created with `npm run proxy:create` (no visitor sign-in) or, when no proxy URL is configured, through OAuth 2.0 sign-in with an ArcGIS Location Platform account.
+Data sources: [Landsat Level-2](https://www.arcgis.com/home/item.html?id=bd6b545b95654d91a0b7faf7b5e010f5) Living Atlas image service (`LandsatC2L2` ImageServer, subscriber content) and the public `Sentinel2_10m_LandCover` image service. Landsat access is either through an ArcGIS hosted service proxy created with `npm run proxy:create` (no visitor sign-in) or, when no proxy URL is configured, through OAuth 2.0 sign-in with an ArcGIS Location Platform account.
 
 Design docs live in [docs/plan.md](docs/plan.md), [docs/glossary.md](docs/glossary.md) and [docs/adr/](docs/adr/).
 
@@ -11,14 +11,17 @@ Design docs live in [docs/plan.md](docs/plan.md), [docs/glossary.md](docs/glossa
 - Calcite Design System UI, React 19 + TypeScript + Vite, `@arcgis/map-components` and `@arcgis/core`.
 - **Proxy mode:** when `LANDSAT_LEVEL_2_PROXY_SERVICE_URL` is set, the imagery layer and all analysis requests use the ArcGIS hosted service proxy and visitors do not sign in.
 - **Sign-in fallback:** without a proxy URL, OAuth 2.0 user authentication (PKCE popup) with an ArcGIS Location Platform OAuth credentials item — no client secret, no backend.
-- Map centered on Hong Kong with Esri's **Imagery Hybrid** basemap (World Imagery with the vector Hybrid Reference Layer for boundaries, places, roads and labels; loaded from public ArcGIS Online services).
-- Semi-transparent title bar and bottom chart panel overlaying the map; map tools for zoom in/out, a layer list button and address search.
-- Layer list toggled from the map toolbar, listing the Landsat C2 L2 imagery layer (visibility **off** by default) and the drawn transect.
+- Map centered on Hong Kong with Esri's **Imagery Hybrid** basemap (World Imagery with the vector Hybrid Reference Layer for boundaries, places, roads and labels; loaded from public ArcGIS Online services). A Basemap button below Layers opens a panel to switch between Imagery Hybrid, Streets, Topographic, Light Gray Canvas, and Dark Gray Canvas. All use public ArcGIS Online services.
+- Semi-transparent title bar and bottom chart panel overlaying the map. The search bar shares the title row at the top right; zoom and layer buttons sit below it on the right. Narrow screens stack the search below the title.
+- A chevron button in the chart panel header collapses and expands the panel body (chart, notices, and land-cover bar) while controls stay visible.
+- Layer list toggled from the map toolbar, opening to the left of the buttons and listing the Landsat C2 L2 imagery layer (visibility **off** by default) and the drawn transect. Opening Layers closes Basemaps, and opening Basemaps closes Layers.
 - Multi-vertex transect drawing: click to add vertices, double-click or Enter to finish, Esc to cancel; a new draw replaces the old transect.
 - Controls in the bottom panel header: start/end date (defaults `2021-01-01` → `2026-01-01`), cloud cover % (default `20`), point spacing (30–300 m, default `30` m = Landsat resolution), Draw transect; debounced auto-rerun on change.
 - Title bar sized to its content, with an information icon button next to the title that opens an About dialog with the detailed method: NDVI = (Band 5 NIR − Band 4 Red) / (Band 5 NIR + Band 4 Red), LST (°C) = Band 9 (Kelvin) − 273.15; Pixel QA = Band 8, ST QA = Band 10 (both fixed, not user configurable).
-- Composite statistics: Landsat 8 + 9, Tier 1, scene `cloudcover` filter, per-pixel Pixel QA mask (Band 8: fill, dilated cloud, cirrus, cloud, cloud shadow rejected; snow and water kept) and Surface Temperature QA (Band 10 must be positive). Scene counts are not displayed.
-- Chart.js dual-axis overlay chart: distance along transect (km) with NDVI on the left (green) and LST °C on the right (orange), each with a min–max band and median line. The LST axis is fitted to the median profile with padding so extreme min–max outliers cannot flatten the temperature line. Hovering shows the median values in the tooltip and highlights the matching sample point on the map.
+- Composite statistics: Landsat 8 + 9, Tier 1, scene `cloudcover` filter, per-pixel Pixel QA mask (Band 8: fill, dilated cloud, cirrus, cloud, cloud shadow rejected; snow and water kept) and Surface Temperature QA (Band 10 must be positive). Valid observations per point are reduced to a mean and sample standard deviation; scene counts are not displayed.
+- Sampling performance: one request per scene with all transect points, 8 parallel scene requests by default, self-adjusting concurrency on rate-limit/server errors, an in-memory per-scene cache reused across date/cloud changes on the same points, and throttled partial chart updates while scenes finish. Timing details are logged in the browser console in development mode.
+- Chart.js dual-axis overlay chart: distance along transect (km) with NDVI on the left (green) and LST °C on the right (orange), each with a mean line and a shaded mean ± 1 SD band. Each y-axis fits the full plotted band and line without clipping. Hovering shows mean ± SD in the tooltip and highlights the matching sample point on the map.
+- Sentinel-2 10 m land-cover bar below the chart: uses the latest annual layer inside the selected date range, sampled at the same transect points as the chart. Blocks use the official service colors; the legend lists only classes present along the transect, and hovering the bar shows the class name and year. If no annual layer covers the date range, a short note appears.
 
 ## Prerequisites
 
@@ -166,13 +169,14 @@ Vite inlines these environment variables at build time, so change the repository
 2. The transect is sampled at geodesic points: `N = min(400, max(30, ceil(length_m / spacing) + 1))` with equal spacing (default 30 m, selectable 30–300 m).
 3. For each scene one `getSamples` request samples all points using a multipoint and a `LockRaster` mosaic rule (`objectid`).
 4. Band values are parsed (10 bands: B1–B7, B8 Pixel QA, B9 ST in Kelvin, B10 ST QA), Pixel QA is checked (`(qa & 0b11111) === 0`), then NDVI `(B5 − B4)/(B5 + B4)` is derived from B4/B5 surface reflectance and LST `B9 − 273.15` is derived when B10 ST QA is positive. If the service returns raw DNs instead of scaled reflectance/Kelvin, the USGS scale/offset is applied automatically.
-5. For each point and index, valid observations across scenes are reduced to min, median and max — the temporal composite surfaces sampled along the transect (equivalent to a GEE `ImageCollection.reduce(...)` at those pixels).
+5. For each point and index, valid observations across scenes are reduced to a mean and sample standard deviation (n − 1). The chart plots the mean line and the mean ± 1 SD band on axes fitted to those values.
+6. The Sentinel-2 land-cover service is queried separately for annual layers 2017–2025. The latest layer whose year is inside the selected date range is sampled at the same transect points in one `getSamples` request, using a LockRaster mosaic rule for that year's layer. Codes map to the official class names and colors.
 
 See [docs/adr/0002-per-pixel-temporal-composite.md](docs/adr/0002-per-pixel-temporal-composite.md) and [docs/adr/0003-scene-selection-and-pixel-validity.md](docs/adr/0003-scene-selection-and-pixel-validity.md) for details and spike checks.
 
 ## Verification status
 
-- Unit tests cover the pure functions (transect sampling, QA mask, band parsing/scaling, composite statistics, scene where clause).
+- Unit tests cover the pure functions (transect sampling, QA mask, band parsing/scaling, mean/SD statistics, fitted chart axes, scene where clause, land-cover year selection, codes, and sample alignment).
 - `npm run proxy:create` has been exercised against a local mock of the ArcGIS REST endpoints (sign-in, item check, `proxies`, `createProxies`, proxy probe) for creation, reuse and `.env.local` update. It has not been run against the live ArcGIS portal here because that requires a temporary user token; check the proxy probe line printed on the first live run.
 - Live sign-in, service access, anonymous proxy requests and band-value scaling are verified the first time the app is run with an entitled ArcGIS account (Phase 0 spike in `docs/plan.md`). If the portal rejects proxy creation or tokens, see ADR 0001 and ADR 0006 for fallback options.
 

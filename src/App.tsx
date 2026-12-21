@@ -34,14 +34,27 @@ import {
 import { MapView } from "./components/MapView";
 import { TransectChart } from "./components/TransectChart";
 import {
+  BASEMAP_OPTIONS,
+  DEFAULT_BASEMAP_ID,
+  type BasemapId,
+} from "./lib/basemaps";
+import { sampleTransect } from "./lib/transect";
+import {
   analyzeTransect,
+  clearAnalysisCache,
   isAbortError,
 } from "./services/landsat/analyzeTransect";
 import { validateFilters } from "./services/landsat/queryScenes";
+import {
+  clearLandCoverCache,
+  fetchLandCoverForTransect,
+  SENTINEL_LANDCOVER_SERVICE_URL,
+} from "./services/landcover/sentinelLandcover";
 import type {
   AnalysisFilters,
   AnalysisProgress,
   AnalysisState,
+  LandCoverState,
   LonLat,
   TransectPoint,
 } from "./types";
@@ -104,6 +117,24 @@ function describeError(error: unknown, signInHint = true): string {
   return message;
 }
 
+function describeLandCoverError(error: unknown): string {
+  let message = "";
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as {
+      message?: string;
+      details?: { messages?: string[] };
+    };
+    message =
+      candidate.message ||
+      (Array.isArray(candidate.details?.messages)
+        ? candidate.details.messages.join(" ")
+        : "");
+  }
+  return message
+    ? `Land cover data could not be loaded: ${message}`
+    : "Land cover data could not be loaded.";
+}
+
 function progressText(progress: AnalysisProgress): string {
   if (progress.phase === "querying") return "Finding Landsat scenes…";
   if (progress.phase === "sampling") {
@@ -135,7 +166,11 @@ export function App() {
   const [transect, setTransect] = useState<LonLat[] | null>(null);
   const [hoveredPoint, setHoveredPoint] = useState<TransectPoint | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [basemapOpen, setBasemapOpen] = useState(false);
+  const [activeBasemapId, setActiveBasemapId] =
+    useState<BasemapId>(DEFAULT_BASEMAP_ID);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [chartCollapsed, setChartCollapsed] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
   const [drawRequestId, setDrawRequestId] = useState(0);
@@ -144,7 +179,11 @@ export function App() {
   const [analysis, setAnalysis] = useState<AnalysisState>(() =>
     createIdleAnalysis(),
   );
+  const [landCover, setLandCover] = useState<LandCoverState>({
+    status: "idle",
+  });
   const runIdRef = useRef(0);
+  const landCoverRunIdRef = useRef(0);
 
   const signedIn = Boolean(userId);
   // With a configured proxy URL, Landsat data is public and no sign-in is needed.
@@ -197,9 +236,13 @@ export function App() {
 
   const handleSignOut = useCallback(() => {
     signOut();
+    clearAnalysisCache();
+    clearLandCoverCache();
+    landCoverRunIdRef.current++;
     setUserId(null);
     setAuthError(null);
     setAnalysis(createIdleAnalysis());
+    setLandCover({ status: "idle" });
   }, []);
 
   const handleMapReady = useCallback(() => {
@@ -290,6 +333,27 @@ export function App() {
             : previous,
         );
       },
+      onPartial: (partial) => {
+        if (runId !== runIdRef.current) return;
+        setAnalysis((previous) =>
+          previous.status === "running"
+            ? {
+                ...previous,
+                points: partial.points,
+                results: partial.results,
+                sceneCount: partial.sceneCount,
+                failedScenes: partial.failedScenes,
+                lengthM: partial.lengthM,
+              }
+            : previous,
+        );
+      },
+      onTiming: (timing) => {
+        if (runId !== runIdRef.current) return;
+        if (import.meta.env.DEV) {
+          console.info("[transect] analysis timing (ms)", timing);
+        }
+      },
     })
       .then((result) => {
         if (runId !== runIdRef.current) return;
@@ -322,6 +386,63 @@ export function App() {
     };
   }, [hasAccess, userId, transect, debouncedFilters, debouncedSpacing, runNonce]);
 
+  // Fetch the latest Sentinel-2 land-cover layer in the date range. This runs
+  // beside the Landsat analysis and never blocks the chart.
+  useEffect(() => {
+    const requestId = ++landCoverRunIdRef.current;
+
+    if (!hasAccess || !transect || !debouncedFilters) {
+      setLandCover({ status: "idle" });
+      return;
+    }
+    if (validateFilters(debouncedFilters)) return;
+
+    const { points } = sampleTransect(transect, {
+      spacingMeters: debouncedSpacing,
+    });
+    if (points.length === 0) {
+      setLandCover({ status: "none" });
+      return;
+    }
+
+    const controller = new AbortController();
+    setLandCover({ status: "loading" });
+
+    fetchLandCoverForTransect({
+      serviceUrl: SENTINEL_LANDCOVER_SERVICE_URL,
+      startDate: debouncedFilters.startDate,
+      endDate: debouncedFilters.endDate,
+      points,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (requestId !== landCoverRunIdRef.current) return;
+        if (!result) {
+          setLandCover({ status: "none" });
+          return;
+        }
+        setLandCover({
+          status: "ready",
+          year: result.year,
+          samples: result.samples,
+        });
+      })
+      .catch((error: unknown) => {
+        if (
+          requestId !== landCoverRunIdRef.current ||
+          isAbortError(error)
+        ) {
+          return;
+        }
+        setLandCover({
+          status: "error",
+          error: describeLandCoverError(error),
+        });
+      });
+
+    return () => controller.abort();
+  }, [hasAccess, transect, debouncedFilters, debouncedSpacing, runNonce]);
+
   const hasChart =
     analysis.status === "success" &&
     analysis.sceneCount > 0 &&
@@ -330,7 +451,7 @@ export function App() {
     hasChart &&
     analysis.results.some(
       (result) =>
-        result.ndvi.median !== null || result.lstCelsius.median !== null,
+        result.ndvi.mean !== null || result.lstCelsius.mean !== null,
     );
 
   const canDraw = hasAccess && mapReady && !isDrawing;
@@ -367,8 +488,8 @@ export function App() {
     chartContent = (
       <div className="state state--empty">
         <p>
-          Draw a transect on the map to see NDVI and LST min / median / max
-          along the line.
+          Draw a transect on the map to see NDVI and LST mean ± 1 SD along the
+          line.
         </p>
         <p className="state__hint">
           Click the map to add vertices; double-click or press Enter to finish.
@@ -376,7 +497,26 @@ export function App() {
       </div>
     );
   } else if (analysis.status === "running") {
-    chartContent = (
+    const hasPartialValues = analysis.results.some(
+      (result) =>
+        result.ndvi.mean !== null || result.lstCelsius.mean !== null,
+    );
+    chartContent = hasPartialValues ? (
+      <>
+        <div className="chart-progress" role="status">
+          <calcite-loader
+            inline
+            label={progressText(analysis.progress)}
+            text={progressText(analysis.progress)}
+          />
+        </div>
+        <TransectChart
+          results={analysis.results}
+          landCover={landCover}
+          onHoverPoint={setHoveredPoint}
+        />
+      </>
+    ) : (
       <div className="state state--loading">
         <calcite-loader
           inline
@@ -429,6 +569,7 @@ export function App() {
         {hasAnyValue ? (
           <TransectChart
             results={analysis.results}
+            landCover={landCover}
             onHoverPoint={setHoveredPoint}
           />
         ) : (
@@ -447,8 +588,8 @@ export function App() {
     chartContent = (
       <div className="state state--empty">
         <p>
-          Draw a transect on the map to see NDVI and LST min / median / max
-          along the line.
+          Draw a transect on the map to see NDVI and LST mean ± 1 SD along the
+          line.
         </p>
       </div>
     );
@@ -458,6 +599,7 @@ export function App() {
     <div className="app">
       <MapView
         serviceUrl={LANDSAT_SERVICE_URL}
+        basemapId={activeBasemapId}
         drawRequestId={drawRequestId}
         hoveredPoint={hoveredPoint}
         onReady={handleMapReady}
@@ -465,88 +607,145 @@ export function App() {
         onDrawingChange={setIsDrawing}
       />
 
-      <header className="title-panel">
-        <div className="title-panel__brand">
-          <h1 className="title-panel__title">Urban Transect</h1>
-          <calcite-button
-            scale="s"
-            appearance="transparent"
-            kind="neutral"
-            iconStart="information"
-            aria-label="About Urban Transect"
-            title="About"
-            onClick={() => setAboutOpen(true)}
-          />
-        </div>
-        {REQUIRES_SIGN_IN && (
-          <div className="title-panel__actions">
-            {signedIn ? (
-              <>
-                <calcite-chip
-                  scale="s"
-                  kind="brand"
-                  icon="user"
-                  label={userId ?? ""}
-                />
+      <div className="top-bar">
+        <header className="title-panel">
+          <div className="title-panel__brand">
+            <h1 className="title-panel__title">Urban Transect</h1>
+            <calcite-button
+              scale="s"
+              appearance="transparent"
+              kind="neutral"
+              iconStart="information"
+              aria-label="About Urban Transect"
+              title="About"
+              onClick={() => setAboutOpen(true)}
+            />
+          </div>
+          {REQUIRES_SIGN_IN && (
+            <div className="title-panel__actions">
+              {signedIn ? (
+                <>
+                  <calcite-chip
+                    scale="s"
+                    kind="brand"
+                    icon="user"
+                    label={userId ?? ""}
+                  />
+                  <calcite-button
+                    scale="s"
+                    appearance="transparent"
+                    kind="neutral"
+                    onClick={handleSignOut}
+                  >
+                    Sign out
+                  </calcite-button>
+                </>
+              ) : (
                 <calcite-button
                   scale="s"
-                  appearance="transparent"
-                  kind="neutral"
-                  onClick={handleSignOut}
+                  iconStart="user"
+                  loading={signingIn}
+                  disabled={signingIn}
+                  onClick={handleSignIn}
                 >
-                  Sign out
+                  Sign in
                 </calcite-button>
-              </>
-            ) : (
-              <calcite-button
-                scale="s"
-                iconStart="user"
-                loading={signingIn}
-                disabled={signingIn}
-                onClick={handleSignIn}
-              >
-                Sign in
-              </calcite-button>
-            )}
-          </div>
-        )}
-      </header>
+              )}
+            </div>
+          )}
+        </header>
 
-      <div className="map-tools" role="toolbar" aria-label="Map tools">
-        <arcgis-zoom referenceElement="map" layout="vertical" />
-        <calcite-button
-          scale="m"
-          appearance="solid"
-          kind="neutral"
-          iconStart="layers"
-          aria-label="Layer list"
-          title="Layers"
-          onClick={() => setLayersOpen((open) => !open)}
-        />
-      </div>
-
-      <div className="map-search">
-        <arcgis-search referenceElement="map" label="Search address or place" />
-      </div>
-
-      {layersOpen && (
-        <aside className="layers-panel" aria-label="Layers">
-          <calcite-panel
-            heading="Layers"
-            closable
-            oncalcitePanelClose={() => setLayersOpen(false)}
-          >
-            <arcgis-layer-list
+        <div className="top-bar__right">
+          <div className="map-search">
+            <arcgis-search
               referenceElement="map"
-              visibilityAppearance="checkbox"
+              label="Search address or place"
             />
-          </calcite-panel>
-        </aside>
-      )}
+          </div>
+
+          <div className="map-tools-row">
+            {layersOpen && (
+              <aside className="layers-panel" aria-label="Layers">
+                <calcite-panel
+                  heading="Layers"
+                  closable
+                  oncalcitePanelClose={() => setLayersOpen(false)}
+                >
+                  <arcgis-layer-list
+                    referenceElement="map"
+                    visibilityAppearance="checkbox"
+                  />
+                </calcite-panel>
+              </aside>
+            )}
+
+            {basemapOpen && (
+              <aside className="basemap-panel" aria-label="Basemaps">
+                <calcite-panel
+                  heading="Basemaps"
+                  closable
+                  oncalcitePanelClose={() => setBasemapOpen(false)}
+                >
+                  <div className="basemap-list">
+                    {BASEMAP_OPTIONS.map((option) => {
+                      const selected = option.id === activeBasemapId;
+                      return (
+                        <calcite-button
+                          key={option.id}
+                          width="full"
+                          scale="s"
+                          appearance={selected ? "solid" : "outline"}
+                          kind={selected ? "brand" : "neutral"}
+                          iconStart={selected ? "check" : undefined}
+                          aria-pressed={selected}
+                          onClick={() => setActiveBasemapId(option.id)}
+                        >
+                          {option.title}
+                        </calcite-button>
+                      );
+                    })}
+                  </div>
+                </calcite-panel>
+              </aside>
+            )}
+
+            <div className="map-tools" role="toolbar" aria-label="Map tools">
+              <arcgis-zoom referenceElement="map" layout="vertical" />
+              <calcite-button
+                scale="m"
+                appearance="solid"
+                kind="neutral"
+                iconStart="layers"
+                aria-label="Layer list"
+                aria-expanded={layersOpen}
+                title="Layers"
+                onClick={() => {
+                  setLayersOpen((open) => !open);
+                  setBasemapOpen(false);
+                }}
+              />
+              <calcite-button
+                scale="m"
+                appearance="solid"
+                kind="neutral"
+                iconStart="basemap"
+                aria-label="Basemaps"
+                aria-expanded={basemapOpen}
+                title="Basemaps"
+                onClick={() => {
+                  setBasemapOpen((open) => !open);
+                  setLayersOpen(false);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
 
       <section className="bottom-panel" aria-label="Transect analysis">
         <header className="bottom-panel__header">
-          <div className="controls">
+          <div className="bottom-panel__header-row">
+            <div className="controls">
             <div className="control-field">
               <span className="control-field__label">Start date</span>
               <calcite-input-date-picker
@@ -600,7 +799,24 @@ export function App() {
               onClick={handleDrawClick}
             >
               {isDrawing ? "Drawing…" : "Draw transect"}
-            </calcite-button>
+              </calcite-button>
+            </div>
+            <calcite-button
+              className="bottom-panel__toggle"
+              scale="s"
+              appearance="transparent"
+              kind="neutral"
+              iconStart={chartCollapsed ? "chevronUp" : "chevronDown"}
+              aria-expanded={!chartCollapsed}
+              aria-controls="chart-panel-body"
+              aria-label={
+                chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
+              }
+              title={
+                chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
+              }
+              onClick={() => setChartCollapsed((collapsed) => !collapsed)}
+            />
           </div>
 
           {filtersError && (
@@ -621,7 +837,11 @@ export function App() {
           )}
         </header>
 
-        <div className="bottom-panel__body">{chartContent}</div>
+        {!chartCollapsed && (
+          <div className="bottom-panel__body" id="chart-panel-body">
+            {chartContent}
+          </div>
+        )}
       </section>
 
       <calcite-dialog
@@ -637,7 +857,7 @@ export function App() {
             Urban Transect is a map-centric ArcGIS Maps SDK for JavaScript app
             for exploring NDVI and land surface temperature (LST) along a
             transect in Hong Kong. Draw a line on the map to sample a per-pixel
-            temporal composite (min, median and max) at points along it.
+            temporal mean and standard deviation at points along it.
           </p>
 
           <section>
@@ -685,8 +905,21 @@ export function App() {
               Sample points are spaced along the transect at the selected
               interval, by default 30 m (the spatial resolution of Landsat
               8/9). Each selected scene is sampled at every point, and valid
-              observations are reduced per point to min, median and max for
-              NDVI and LST.
+              observations are reduced per point to a mean and a sample
+              standard deviation for NDVI and LST. The chart draws the mean
+              line and a shaded mean ± 1 SD band. Each y-axis fits the plotted
+              band and line.
+            </p>
+          </section>
+
+          <section>
+            <h2>Land cover</h2>
+            <p>
+              Sentinel-2 10 m Land Cover from Esri Living Atlas of the World.
+              The bar below the chart uses the latest annual layer whose year
+              is inside the selected date range. It is sampled at the same
+              transect points as the chart. The legend lists only classes
+              present along the transect.
             </p>
           </section>
 
@@ -694,7 +927,9 @@ export function App() {
             <h2>Attribution</h2>
             <p>
               Landsat imagery courtesy of USGS and NASA, accessed through Esri
-              Living Atlas of the World. Basemap and services © Esri.
+              Living Atlas of the World. Sentinel-2 10 m Land Cover produced
+              by Impact Observatory, Microsoft, and Esri. Basemap and services
+              © Esri.
             </p>
           </section>
         </div>

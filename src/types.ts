@@ -1,10 +1,12 @@
 export type LonLat = [number, number];
 
-/** Min / median / max of the valid observations at one point. Null when there are no observations. */
+/**
+ * Mean and sample standard deviation (n − 1) of the valid observations at
+ * one point. Both are null when there are no observations.
+ */
 export type Stat = {
-  min: number | null;
-  median: number | null;
-  max: number | null;
+  mean: number | null;
+  sd: number | null;
 };
 
 export type TransectPoint = {
@@ -59,3 +61,16 @@ export type AnalysisState = {
   progress: AnalysisProgress;
   error: string | null;
 };
+
+/** One land-cover sample at a transect point. Null code means No Data. */
+export type LandCoverSample = {
+  pointIndex: number;
+  code: number | null;
+};
+
+export type LandCoverState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "none" }
+  | { status: "ready"; year: number; samples: LandCoverSample[] }
+  | { status: "error"; error: string };

@@ -31,6 +31,19 @@ export type GetSamplesResponse = {
   error?: { code?: number; message?: string } | null;
 };
 
+export type SceneSampleError = Error & {
+  code?: number;
+  httpStatus?: number;
+};
+
+export type SceneSampleTiming = {
+  parseMs: number;
+};
+
+function nowMs(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
 function locationToLonLat(location: SampleLocation | null | undefined): [number, number] | null {
   if (
     !location ||
@@ -45,6 +58,57 @@ function locationToLonLat(location: SampleLocation | null | undefined): [number,
   const wkid = sr?.wkid ?? sr?.latestWkid;
   if (wkid === 4326) return [location.x, location.y];
   return webMercatorToLonLat(location.x, location.y);
+}
+
+/**
+ * Map one returned sample to a transect point.
+ * Returns are usually in input order with a 0-based locationId. A matching
+ * locationId and location take an O(1) fast path; otherwise match by nearest
+ * location, then by locationId/order as a fallback.
+ */
+function resolvePointIndex(
+  sample: RawSample | undefined,
+  order: number,
+  points: TransectPoint[],
+): number {
+  const locationIndex =
+    typeof sample?.locationId === "number" && Number.isFinite(sample.locationId)
+      ? Math.trunc(sample.locationId)
+      : -1;
+  const idPoint =
+    locationIndex >= 0 && locationIndex < points.length
+      ? points[locationIndex]
+      : undefined;
+
+  const lonLat = locationToLonLat(sample?.location);
+  if (lonLat) {
+    if (
+      idPoint &&
+      Math.abs(idPoint.lon - lonLat[0]) <= 1e-5 &&
+      Math.abs(idPoint.lat - lonLat[1]) <= 1e-5
+    ) {
+      return idPoint.index;
+    }
+
+    let bestDistance = Infinity;
+    let bestIndex = -1;
+    for (const point of points) {
+      const dLon = point.lon - lonLat[0];
+      const dLat = point.lat - lonLat[1];
+      const squared = dLon * dLon + dLat * dLat;
+      if (squared < bestDistance) {
+        bestDistance = squared;
+        bestIndex = point.index;
+      }
+    }
+    // Reject wildly mismatched locations (> ~0.05 degrees ≈ 5 km).
+    if (bestDistance <= 0.05 * 0.05) return bestIndex;
+    if (idPoint) return idPoint.index;
+    return order < points.length ? points[order].index : -1;
+  }
+
+  if (idPoint) return idPoint.index;
+  return order < points.length ? points[order].index : -1;
 }
 
 /**
@@ -70,36 +134,7 @@ export function parseSceneSamples(
     const indices = deriveIndices(bandValues);
     if (indices.ndvi === null && indices.lstCelsius === null) continue;
 
-    let pointIndex = -1;
-    const lonLat = locationToLonLat(sample?.location);
-    if (lonLat) {
-      let bestDistance = Infinity;
-      for (const point of points) {
-        const dLon = point.lon - lonLat[0];
-        const dLat = point.lat - lonLat[1];
-        const squared = dLon * dLon + dLat * dLat;
-        if (squared < bestDistance) {
-          bestDistance = squared;
-          pointIndex = point.index;
-        }
-      }
-      // Reject wildly mismatched locations (> ~0.05 degrees ≈ 5 km).
-      if (bestDistance > 0.05 * 0.05) pointIndex = -1;
-    }
-
-    if (pointIndex < 0 && typeof sample?.locationId === "number") {
-      const locationIndex = Math.trunc(sample.locationId);
-      if (
-        locationIndex >= 0 &&
-        locationIndex < points.length &&
-        points[locationIndex]
-      ) {
-        pointIndex = points[locationIndex].index;
-      }
-    }
-    if (pointIndex < 0 && order < points.length) {
-      pointIndex = points[order].index;
-    }
+    const pointIndex = resolvePointIndex(sample, order, points);
     if (pointIndex < 0) continue;
 
     byPoint.set(pointIndex, {
@@ -128,6 +163,7 @@ export async function fetchSceneSamples(
   scene: LandsatScene,
   points: TransectPoint[],
   signal?: AbortSignal,
+  timing?: SceneSampleTiming,
 ): Promise<SceneSampleResult> {
   const geometry = JSON.stringify({
     points: points.map((point) => [point.lon, point.lat]),
@@ -148,7 +184,6 @@ export async function fetchSceneSamples(
         geometryType: "esriGeometryMultipoint",
         geometry,
         mosaicRule,
-        outFields: "objectid,acquisitiondate,cloudcover",
         returnFirstValueOnly: "true",
         f: "json",
       },
@@ -159,10 +194,15 @@ export async function fetchSceneSamples(
 
   const data = response.data;
   if (data?.error) {
-    throw new Error(
+    const error = new Error(
       data.error.message || `Failed to sample scene ${scene.name}.`,
-    );
+    ) as SceneSampleError;
+    if (typeof data.error.code === "number") error.code = data.error.code;
+    throw error;
   }
 
-  return parseSceneSamples(data, points);
+  const parseStartedAt = nowMs();
+  const parsed = parseSceneSamples(data, points);
+  if (timing) timing.parseMs += nowMs() - parseStartedAt;
+  return parsed;
 }
