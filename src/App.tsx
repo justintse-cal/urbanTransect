@@ -4,7 +4,9 @@ import "@arcgis/map-components/components/arcgis-layer-list";
 import "@arcgis/map-components/components/arcgis-search";
 import "@arcgis/map-components/components/arcgis-zoom";
 import "@esri/calcite-components/components/calcite-button";
-import "@esri/calcite-components/components/calcite-chip";
+import "@esri/calcite-components/components/calcite-checkbox";
+import "@esri/calcite-components/components/calcite-combobox";
+import "@esri/calcite-components/components/calcite-combobox-item";
 import "@esri/calcite-components/components/calcite-dialog";
 import "@esri/calcite-components/components/calcite-input-date-picker";
 import "@esri/calcite-components/components/calcite-loader";
@@ -13,8 +15,7 @@ import "@esri/calcite-components/components/calcite-panel";
 import "@esri/calcite-components/components/calcite-slider";
 
 import {
-  ARCGIS_CLIENT_ID,
-  ARCGIS_PORTAL_URL,
+  ALL_MONTHS,
   DEFAULT_FILTERS,
   DEFAULT_SAMPLE_SPACING_METERS,
   FILTER_DEBOUNCE_MS,
@@ -22,15 +23,8 @@ import {
   MAX_SAMPLE_SPACING_METERS,
   MIN_SAMPLE_SPACING_METERS,
   SAMPLE_SPACING_STEP_METERS,
-  USES_SERVICE_PROXY,
 } from "./config";
 import { BAND_NUMBER } from "./services/landsat/bands";
-import {
-  configureOAuth,
-  esriId,
-  signIn,
-  signOut,
-} from "./auth/configureOAuth";
 import { MapView } from "./components/MapView";
 import { TransectChart } from "./components/TransectChart";
 import {
@@ -41,12 +35,10 @@ import {
 import { sampleTransect } from "./lib/transect";
 import {
   analyzeTransect,
-  clearAnalysisCache,
   isAbortError,
 } from "./services/landsat/analyzeTransect";
 import { validateFilters } from "./services/landsat/queryScenes";
 import {
-  clearLandCoverCache,
   fetchLandCoverForTransect,
   SENTINEL_LANDCOVER_SERVICE_URL,
 } from "./services/landcover/sentinelLandcover";
@@ -86,9 +78,7 @@ function readNumberValue(event: Event): number | null {
   return Number.isFinite(numeric) ? numeric : null;
 }
 
-const REQUIRES_SIGN_IN = !USES_SERVICE_PROXY;
-
-function describeError(error: unknown, signInHint = true): string {
+function describeError(error: unknown): string {
   let message = "";
   if (typeof error === "object" && error !== null) {
     const candidate = error as {
@@ -103,16 +93,6 @@ function describeError(error: unknown, signInHint = true): string {
   }
   if (!message) {
     message = "Something went wrong while analyzing the transect.";
-  }
-  if (
-    signInHint &&
-    (/\b49[89]\b/.test(message) ||
-      /token/i.test(message) ||
-      /not authorized/i.test(message) ||
-      /authentication/i.test(message))
-  ) {
-    message +=
-      " Sign in with an ArcGIS account entitled to the Landsat Level-2 service and try again.";
   }
   return message;
 }
@@ -135,6 +115,25 @@ function describeLandCoverError(error: unknown): string {
     : "Land cover data could not be loaded.";
 }
 
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function sameMonths(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((month, index) => month === b[index]);
+}
+
 function progressText(progress: AnalysisProgress): string {
   if (progress.phase === "querying") return "Finding Landsat scenes…";
   if (progress.phase === "sampling") {
@@ -144,10 +143,6 @@ function progressText(progress: AnalysisProgress): string {
 }
 
 export function App() {
-  const [userId, setUserId] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
   const [filters, setFilters] = useState<AnalysisFilters>({
     ...DEFAULT_FILTERS,
   });
@@ -171,6 +166,7 @@ export function App() {
     useState<BasemapId>(DEFAULT_BASEMAP_ID);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [chartCollapsed, setChartCollapsed] = useState(false);
+  const [smoothLines, setSmoothLines] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
   const [drawRequestId, setDrawRequestId] = useState(0);
@@ -185,23 +181,6 @@ export function App() {
   const runIdRef = useRef(0);
   const landCoverRunIdRef = useRef(0);
 
-  const signedIn = Boolean(userId);
-  // With a configured proxy URL, Landsat data is public and no sign-in is needed.
-  const hasAccess = !REQUIRES_SIGN_IN || signedIn;
-
-  // Configure OAuth and restore an existing SDK credential (direct-URL mode only).
-  useEffect(() => {
-    if (!REQUIRES_SIGN_IN) return;
-    configureOAuth({ appId: ARCGIS_CLIENT_ID, portalUrl: ARCGIS_PORTAL_URL });
-    const existing = esriId.findCredential(LANDSAT_SERVICE_URL);
-    if (existing?.userId) setUserId(existing.userId);
-
-    const handle = esriId.on("credential-create", (event) => {
-      if (event.credential?.userId) setUserId(event.credential.userId);
-    });
-    return () => handle.remove();
-  }, []);
-
   // Debounce date / cloud-cover / spacing changes before auto-rerunning.
   useEffect(() => {
     if (filtersError) return;
@@ -209,41 +188,15 @@ export function App() {
       setDebouncedFilters((previous) =>
         previous.startDate === filters.startDate &&
         previous.endDate === filters.endDate &&
-        previous.cloudPercent === filters.cloudPercent
+        previous.cloudPercent === filters.cloudPercent &&
+        sameMonths(previous.months, filters.months)
           ? previous
-          : { ...filters },
+          : { ...filters, months: [...filters.months] },
       );
       setDebouncedSpacing(spacingMeters);
     }, FILTER_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [filters, spacingMeters, filtersError]);
-
-  const handleSignIn = useCallback(async () => {
-    setSigningIn(true);
-    setAuthError(null);
-    try {
-      const credential = await signIn(LANDSAT_SERVICE_URL);
-      if (credential?.userId) setUserId(credential.userId);
-    } catch (error) {
-      if (!isAbortError(error)) {
-        const message = describeError(error);
-        if (!/closed|cancel|popup/i.test(message)) setAuthError(message);
-      }
-    } finally {
-      setSigningIn(false);
-    }
-  }, []);
-
-  const handleSignOut = useCallback(() => {
-    signOut();
-    clearAnalysisCache();
-    clearLandCoverCache();
-    landCoverRunIdRef.current++;
-    setUserId(null);
-    setAuthError(null);
-    setAnalysis(createIdleAnalysis());
-    setLandCover({ status: "idle" });
-  }, []);
 
   const handleMapReady = useCallback(() => {
     setMapReady(true);
@@ -263,6 +216,11 @@ export function App() {
 
   const handleDrawClick = useCallback(() => {
     setDrawRequestId((value) => value + 1);
+  }, []);
+
+  const handleSmoothChange = useCallback((event: Event) => {
+    const target = event.target as { checked?: unknown } | null;
+    setSmoothLines(Boolean(target?.checked));
   }, []);
 
   const handleStartDateChange = useCallback((event: Event) => {
@@ -285,6 +243,17 @@ export function App() {
     }
   }, []);
 
+  const handleMonthsChange = useCallback((event: Event) => {
+    const target = event.target as { value?: unknown } | null;
+    const raw = target?.value;
+    const values = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+    const selected = new Set(values.map((value) => Number(value)));
+    setFilters((previous) => ({
+      ...previous,
+      months: ALL_MONTHS.filter((month) => selected.has(month)),
+    }));
+  }, []);
+
   const handleSpacingInput = useCallback((event: Event) => {
     const value = readNumberValue(event);
     if (value !== null) {
@@ -299,7 +268,7 @@ export function App() {
 
   // Run the analysis whenever the transect or applied filters change.
   useEffect(() => {
-    if (!hasAccess || !transect || !debouncedFilters) {
+    if (!transect || !debouncedFilters) {
       runIdRef.current++;
       setAnalysis((previous) =>
         previous.status === "idle" ? previous : createIdleAnalysis(),
@@ -333,21 +302,6 @@ export function App() {
             : previous,
         );
       },
-      onPartial: (partial) => {
-        if (runId !== runIdRef.current) return;
-        setAnalysis((previous) =>
-          previous.status === "running"
-            ? {
-                ...previous,
-                points: partial.points,
-                results: partial.results,
-                sceneCount: partial.sceneCount,
-                failedScenes: partial.failedScenes,
-                lengthM: partial.lengthM,
-              }
-            : previous,
-        );
-      },
       onTiming: (timing) => {
         if (runId !== runIdRef.current) return;
         if (import.meta.env.DEV) {
@@ -377,21 +331,21 @@ export function App() {
         setAnalysis({
           ...createIdleAnalysis(),
           status: "error",
-          error: describeError(error, REQUIRES_SIGN_IN),
+          error: describeError(error),
         });
       });
 
     return () => {
       controller.abort();
     };
-  }, [hasAccess, userId, transect, debouncedFilters, debouncedSpacing, runNonce]);
+  }, [transect, debouncedFilters, debouncedSpacing, runNonce]);
 
   // Fetch the latest Sentinel-2 land-cover layer in the date range. This runs
   // beside the Landsat analysis and never blocks the chart.
   useEffect(() => {
     const requestId = ++landCoverRunIdRef.current;
 
-    if (!hasAccess || !transect || !debouncedFilters) {
+    if (!transect || !debouncedFilters) {
       setLandCover({ status: "idle" });
       return;
     }
@@ -441,7 +395,7 @@ export function App() {
       });
 
     return () => controller.abort();
-  }, [hasAccess, transect, debouncedFilters, debouncedSpacing, runNonce]);
+  }, [transect, debouncedFilters, debouncedSpacing, runNonce]);
 
   const hasChart =
     analysis.status === "success" &&
@@ -454,42 +408,15 @@ export function App() {
         result.ndvi.mean !== null || result.lstCelsius.mean !== null,
     );
 
-  const canDraw = hasAccess && mapReady && !isDrawing;
+  const canDraw = mapReady && !isDrawing;
 
   let chartContent: React.ReactNode;
 
-  if (!hasAccess) {
-    chartContent = (
-      <div className="state">
-        {authError && (
-          <calcite-notice kind="danger" open scale="s">
-            <div slot="title">Sign-in error</div>
-            <div slot="message">{authError}</div>
-          </calcite-notice>
-        )}
-        <calcite-notice kind="info" open scale="s">
-          <div slot="title">Sign in required</div>
-          <div slot="message">
-            The Landsat Level-2 image service is Living Atlas subscriber
-            content. Sign in with your ArcGIS Location Platform account to
-            analyze a transect.
-          </div>
-        </calcite-notice>
-        <calcite-button
-          onClick={handleSignIn}
-          loading={signingIn}
-          disabled={signingIn}
-        >
-          Sign in
-        </calcite-button>
-      </div>
-    );
-  } else if (!transect) {
+  if (!transect) {
     chartContent = (
       <div className="state state--empty">
         <p>
-          Draw a transect on the map to see NDVI and LST mean ± 1 SD along the
-          line.
+          Draw a line on the map to see NDVI and LST transects.
         </p>
         <p className="state__hint">
           Click the map to add vertices; double-click or press Enter to finish.
@@ -497,32 +424,9 @@ export function App() {
       </div>
     );
   } else if (analysis.status === "running") {
-    const hasPartialValues = analysis.results.some(
-      (result) =>
-        result.ndvi.mean !== null || result.lstCelsius.mean !== null,
-    );
-    chartContent = hasPartialValues ? (
-      <>
-        <div className="chart-progress" role="status">
-          <calcite-loader
-            inline
-            label={progressText(analysis.progress)}
-            text={progressText(analysis.progress)}
-          />
-        </div>
-        <TransectChart
-          results={analysis.results}
-          landCover={landCover}
-          onHoverPoint={setHoveredPoint}
-        />
-      </>
-    ) : (
+    chartContent = (
       <div className="state state--loading">
-        <calcite-loader
-          inline
-          label={progressText(analysis.progress)}
-          text={progressText(analysis.progress)}
-        />
+        <calcite-loader inline label={progressText(analysis.progress)} />
       </div>
     );
   } else if (analysis.status === "error") {
@@ -570,6 +474,7 @@ export function App() {
           <TransectChart
             results={analysis.results}
             landCover={landCover}
+            smooth={smoothLines}
             onHoverPoint={setHoveredPoint}
           />
         ) : (
@@ -588,8 +493,7 @@ export function App() {
     chartContent = (
       <div className="state state--empty">
         <p>
-          Draw a transect on the map to see NDVI and LST mean ± 1 SD along the
-          line.
+          Draw a line on the map to see NDVI and LST transects.
         </p>
       </div>
     );
@@ -621,38 +525,6 @@ export function App() {
               onClick={() => setAboutOpen(true)}
             />
           </div>
-          {REQUIRES_SIGN_IN && (
-            <div className="title-panel__actions">
-              {signedIn ? (
-                <>
-                  <calcite-chip
-                    scale="s"
-                    kind="brand"
-                    icon="user"
-                    label={userId ?? ""}
-                  />
-                  <calcite-button
-                    scale="s"
-                    appearance="transparent"
-                    kind="neutral"
-                    onClick={handleSignOut}
-                  >
-                    Sign out
-                  </calcite-button>
-                </>
-              ) : (
-                <calcite-button
-                  scale="s"
-                  iconStart="user"
-                  loading={signingIn}
-                  disabled={signingIn}
-                  onClick={handleSignIn}
-                >
-                  Sign in
-                </calcite-button>
-              )}
-            </div>
-          )}
         </header>
 
         <div className="top-bar__right">
@@ -751,7 +623,6 @@ export function App() {
               <calcite-input-date-picker
                 scale="s"
                 value={filters.startDate}
-                disabled={!hasAccess}
                 oncalciteInputDatePickerChange={handleStartDateChange}
               />
             </div>
@@ -760,9 +631,32 @@ export function App() {
               <calcite-input-date-picker
                 scale="s"
                 value={filters.endDate}
-                disabled={!hasAccess}
                 oncalciteInputDatePickerChange={handleEndDateChange}
               />
+            </div>
+            <div className="control-field control-field--months">
+              <span className="control-field__label">Months</span>
+              <calcite-combobox
+                className="month-select"
+                scale="s"
+                label="Months"
+                placeholder="Select months"
+                selectionMode="multiple"
+                selectAllEnabled
+                messageOverrides={{ selectAll: "All" }}
+                maxItems={2}
+                value={filters.months.map(String)}
+                oncalciteComboboxChange={handleMonthsChange}
+              >
+                {ALL_MONTHS.map((month) => (
+                  <calcite-combobox-item
+                    key={month}
+                    value={String(month)}
+                    heading={MONTH_NAMES[month - 1]}
+                    selected={filters.months.includes(month)}
+                  />
+                ))}
+              </calcite-combobox>
             </div>
             <div className="control-field control-field--slider">
               <span className="control-field__label">
@@ -773,8 +667,7 @@ export function App() {
                 max={100}
                 step={1}
                 value={filters.cloudPercent}
-                disabled={!hasAccess}
-                labelText="Cloud cover threshold (%)"
+                label="Cloud cover threshold (%)"
                 oncalciteSliderInput={handleCloudInput}
               />
             </div>
@@ -787,8 +680,7 @@ export function App() {
                 max={MAX_SAMPLE_SPACING_METERS}
                 step={SAMPLE_SPACING_STEP_METERS}
                 value={spacingMeters}
-                disabled={!hasAccess}
-                labelText="Distance between sampling points (metres)"
+                label="Distance between sampling points (metres)"
                 oncalciteSliderInput={handleSpacingInput}
               />
             </div>
@@ -800,6 +692,17 @@ export function App() {
             >
               {isDrawing ? "Drawing…" : "Draw transect"}
               </calcite-button>
+            </div>
+            <div
+              className="chart-option"
+              title="Draw smooth curves on the chart lines"
+            >
+              <calcite-checkbox
+                scale="s"
+                checked={smoothLines}
+                labelText="Smooth lines"
+                oncalciteCheckboxChange={handleSmoothChange}
+              />
             </div>
             <calcite-button
               className="bottom-panel__toggle"
@@ -828,11 +731,6 @@ export function App() {
             <div className="draw-hint">
               Click the map to add vertices. Double-click or press Enter to
               finish; press Esc to cancel.
-            </div>
-          )}
-          {authError && hasAccess && (
-            <div className="message message--error" role="alert">
-              {authError}
             </div>
           )}
         </header>
@@ -865,8 +763,8 @@ export function App() {
             <p>
               Landsat Collection 2 Level-2 imagery from the Esri Living Atlas
               Landsat Level-2 image service: Landsat 8 and 9, Tier 1, acquired
-              within the selected date range with scene cloud cover at or below
-              the selected threshold.
+              within the selected date range and months with scene cloud cover
+              at or below the selected threshold.
             </p>
           </section>
 
@@ -908,7 +806,10 @@ export function App() {
               observations are reduced per point to a mean and a sample
               standard deviation for NDVI and LST. The chart draws the mean
               line and a shaded mean ± 1 SD band. Each y-axis fits the plotted
-              band and line.
+              band and line, with the LST axis capped at 50 °C. Turn Smooth
+              lines on or off in the chart panel; smoothing changes the curve
+              only, not the values. While a line is drawn or after it is
+              finished, its total distance is shown along the line on the map.
             </p>
           </section>
 
@@ -919,7 +820,8 @@ export function App() {
               The bar below the chart uses the latest annual layer whose year
               is inside the selected date range. It is sampled at the same
               transect points as the chart. The legend lists only classes
-              present along the transect.
+              present along the transect. The layer is also in the Layer list,
+              off by default.
             </p>
           </section>
 

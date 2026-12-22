@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Chart,
   type ChartConfiguration,
@@ -30,6 +24,7 @@ const LST_LINE_COLOR = "#c2410c";
 const LST_BAND_COLOR = "rgba(234, 88, 12, 0.16)";
 const GRID_COLOR = "rgba(0, 0, 0, 0.06)";
 const TEXT_COLOR = "#4a4a4a";
+const SMOOTH_TENSION = 0.4;
 
 /** Extra bottom layout space reserved for the land-cover bar. */
 const COVER_BAR_HEIGHT = 14;
@@ -45,6 +40,8 @@ type CoverChart = {
 export type TransectChartProps = {
   results: TransectPointResult[];
   landCover: LandCoverState;
+  /** Draw smooth curves through the plotted points. Defaults to true. */
+  smooth?: boolean;
   /** Called with the sample point under the hovered chart index, or null on leave. */
   onHoverPoint?: (point: TransectPoint | null) => void;
 };
@@ -64,15 +61,6 @@ function getCoverBoundaries(chart: CoverChart, count: number): number[] {
   }
   boundaries.push(chart.chartArea.right);
   return boundaries;
-}
-
-function findCoverIndex(boundaries: number[], x: number): number | null {
-  if (boundaries.length < 2) return null;
-  for (let i = 0; i < boundaries.length - 1; i++) {
-    if (x >= boundaries[i] && x < boundaries[i + 1]) return i;
-  }
-  if (x === boundaries[boundaries.length - 1]) return boundaries.length - 2;
-  return null;
 }
 
 function drawCoverBar(
@@ -121,6 +109,7 @@ function drawCoverBar(
 export function TransectChart({
   results,
   landCover,
+  smooth = true,
   onHoverPoint,
 }: TransectChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -128,9 +117,6 @@ export function TransectChart({
   const onHoverPointRef = useRef(onHoverPoint);
   onHoverPointRef.current = onHoverPoint;
   const hoveredIndexRef = useRef<number | null>(null);
-  const [hoveredCoverIndex, setHoveredCoverIndex] = useState<number | null>(
-    null,
-  );
 
   const readyCover =
     landCover.status === "ready" && landCover.samples.length === results.length
@@ -149,11 +135,6 @@ export function TransectChart({
     if (present.has(null)) entries.push(LAND_COVER_NO_DATA);
     return [...entries];
   }, [readyCover]);
-
-  const hoveredCoverClass =
-    readyCover && hoveredCoverIndex !== null
-      ? getLandCoverClass(readyCover.samples[hoveredCoverIndex]?.code)
-      : null;
 
   const notifyHover = (index: number | null) => {
     if (hoveredIndexRef.current === index) return;
@@ -190,6 +171,7 @@ export function TransectChart({
     );
     const ndviAxis = computeNdviAxisRange(results);
     const lstAxis = computeLstAxisRange(results);
+    const tension = smooth ? SMOOTH_TENSION : 0;
 
     const datasets: ChartDataset<"line", (number | null)[]>[] = [
       // NDVI band: index 0 = lower bound, index 1 = upper bound fills to index 0.
@@ -202,7 +184,7 @@ export function TransectChart({
         backgroundColor: "transparent",
         pointRadius: 0,
         pointHoverRadius: 0,
-        tension: 0,
+        tension,
         spanGaps: false,
         fill: false,
       },
@@ -215,7 +197,7 @@ export function TransectChart({
         backgroundColor: NDVI_BAND_COLOR,
         pointRadius: 0,
         pointHoverRadius: 0,
-        tension: 0,
+        tension,
         spanGaps: false,
         fill: {
           target: 0,
@@ -233,7 +215,7 @@ export function TransectChart({
         pointRadius: 0,
         pointHoverRadius: 3,
         pointHoverBackgroundColor: NDVI_LINE_COLOR,
-        tension: 0,
+        tension,
         spanGaps: false,
       },
       // LST band: index 3 = lower bound, index 4 = upper bound fills to index 3.
@@ -246,7 +228,7 @@ export function TransectChart({
         backgroundColor: "transparent",
         pointRadius: 0,
         pointHoverRadius: 0,
-        tension: 0,
+        tension,
         spanGaps: false,
         fill: false,
       },
@@ -259,7 +241,7 @@ export function TransectChart({
         backgroundColor: LST_BAND_COLOR,
         pointRadius: 0,
         pointHoverRadius: 0,
-        tension: 0,
+        tension,
         spanGaps: false,
         fill: {
           target: 3,
@@ -277,7 +259,7 @@ export function TransectChart({
         pointRadius: 0,
         pointHoverRadius: 3,
         pointHoverBackgroundColor: LST_LINE_COLOR,
-        tension: 0,
+        tension,
         spanGaps: false,
       },
     ];
@@ -392,7 +374,7 @@ export function TransectChart({
         },
       },
     };
-  }, [results, readyCover]);
+  }, [results, readyCover, smooth]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -407,53 +389,12 @@ export function TransectChart({
     };
   }, [config]);
 
-  const handleMouseMove = (event: ReactMouseEvent<HTMLCanvasElement>) => {
-    const chart = chartRef.current;
-    const canvas = canvasRef.current;
-    if (!chart || !canvas) return;
-
-    let coverIndex: number | null = null;
-    if (readyCover) {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const x = ((event.clientX - rect.left) / rect.width) * chart.width;
-        const y = ((event.clientY - rect.top) / rect.height) * chart.height;
-        const top = coverBarTop(chart.height);
-        if (
-          y >= top &&
-          y <= top + COVER_BAR_HEIGHT &&
-          x >= chart.chartArea.left &&
-          x <= chart.chartArea.right
-        ) {
-          const boundaries = getCoverBoundaries(chart, results.length);
-          coverIndex = findCoverIndex(boundaries, x);
-        }
-      }
-    }
-
-    setHoveredCoverIndex((previous) =>
-      previous === coverIndex ? previous : coverIndex,
-    );
-    const cursor = coverIndex === null ? "" : "pointer";
-    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
-    if (coverIndex !== null) notifyHover(null);
-  };
-
-  const handleMouseLeave = () => {
-    hoveredIndexRef.current = null;
-    setHoveredCoverIndex(null);
-    if (canvasRef.current) canvasRef.current.style.cursor = "";
-    onHoverPointRef.current?.(null);
-  };
-
   return (
     <div className="chart-block">
       <div className="chart-wrap">
         <canvas
           ref={canvasRef}
           aria-label="NDVI and land surface temperature mean and standard deviation chart with land cover"
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
         />
       </div>
 
@@ -476,14 +417,6 @@ export function TransectChart({
                 {entry.name}
               </span>
             ))}
-          </div>
-          <div className="landcover__caption">
-            <span>Land cover: Sentinel-2 10 m ({readyCover.year})</span>
-            <span className="landcover__hover" aria-live="polite">
-              {hoveredCoverClass
-                ? `${hoveredCoverClass.name} · ${readyCover.year}`
-                : "Hover the bar for class details"}
-            </span>
           </div>
         </div>
       )}

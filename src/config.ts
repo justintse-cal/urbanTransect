@@ -5,35 +5,28 @@ function normalizeUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
-/** Direct Living Atlas service URL, used in OAuth sign-in mode. */
-export const LANDSAT_ORIGINAL_SERVICE_URL = normalizeUrl(
-  import.meta.env.LANDSAT_LEVEL_2_ORIGINAL_SERVICE_URL || DEFAULT_SERVICE_URL,
-);
-
 /**
- * Optional ArcGIS hosted proxy URL (proxy mode). When set, Landsat requests go
- * through this public proxy and app users do not need to sign in.
+ * ArcGIS hosted proxy URL for the Landsat Level-2 ImageServer. The public
+ * proxy lets the app load Landsat data without user sign-in.
  */
 export const LANDSAT_PROXY_SERVICE_URL =
   normalizeUrl(import.meta.env.LANDSAT_LEVEL_2_PROXY_SERVICE_URL || "") ||
   null;
 
-export const USES_SERVICE_PROXY = LANDSAT_PROXY_SERVICE_URL !== null;
-
 export const LANDSAT_SERVICE_URL =
-  LANDSAT_PROXY_SERVICE_URL ?? LANDSAT_ORIGINAL_SERVICE_URL;
+  LANDSAT_PROXY_SERVICE_URL ?? DEFAULT_SERVICE_URL;
 
-/** Public OAuth Client ID (never the Client Secret). */
-export const ARCGIS_CLIENT_ID =
-  import.meta.env.VITE_ARCGIS_CLIENT_ID || "PCiGM2uWAuQgRKe8";
-
-export const ARCGIS_PORTAL_URL = "https://www.arcgis.com";
+/** All calendar months, January (1) to December (12). */
+export const ALL_MONTHS: number[] = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+];
 
 export const DEFAULT_FILTERS = {
   startDate: "2021-01-01",
   endDate: "2026-01-01",
+  months: [...ALL_MONTHS],
   cloudPercent: 20,
-} as const;
+};
 
 export const HONG_KONG_VIEW = {
   center: [114.17, 22.32] as [number, number],
@@ -63,8 +56,6 @@ export const SCENE_REQUEST_INCREASE_AFTER_SUCCESSES = 8;
 export const SCENE_REQUEST_RETRY_DELAY_MS = 300;
 /** Maximum per-scene sample results kept in memory for reuse across filter changes. */
 export const SCENE_CACHE_MAX_ENTRIES = 300;
-/** Minimum time between partial chart updates while scenes are sampled (ms). */
-export const PARTIAL_UPDATE_INTERVAL_MS = 250;
 export const MAX_SCENE_QUERY_PAGES = 20;
 export const SCENE_QUERY_PAGE_SIZE = 1000;
 

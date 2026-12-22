@@ -7,7 +7,6 @@ import type {
 } from "../../types";
 import {
   DEFAULT_SAMPLE_SPACING_METERS,
-  PARTIAL_UPDATE_INTERVAL_MS,
   SCENE_CACHE_MAX_ENTRIES,
   SCENE_REQUEST_CONCURRENCY,
   SCENE_REQUEST_INCREASE_AFTER_SUCCESSES,
@@ -16,7 +15,7 @@ import {
   SCENE_REQUEST_RETRY_DELAY_MS,
 } from "../../config";
 import { sampleTransect } from "../../lib/transect";
-import { queryScenes, validateFilters } from "./queryScenes";
+import { normalizeMonths, queryScenes, validateFilters } from "./queryScenes";
 import {
   fetchSceneSamples,
   type SceneSampleResult,
@@ -36,21 +35,11 @@ export type AnalyzeTransectParams = {
   spacingMeters?: number;
   signal?: AbortSignal;
   onProgress?: (progress: AnalysisProgress) => void;
-  /** Called with throttled partial results while scenes are sampled. */
-  onPartial?: (partial: AnalyzeTransectPartial) => void;
   onTiming?: (timing: AnalyzeTransectTiming) => void;
   concurrency?: number;
 };
 
 export type AnalyzeTransectResult = {
-  points: TransectPoint[];
-  results: TransectPointResult[];
-  lengthM: number;
-  sceneCount: number;
-  failedScenes: string[];
-};
-
-export type AnalyzeTransectPartial = {
   points: TransectPoint[];
   results: TransectPointResult[];
   lengthM: number;
@@ -66,7 +55,6 @@ export type AnalyzeTransectTiming = {
   sceneCount: number;
   cacheHits: number;
   cacheMisses: number;
-  partialUpdates: number;
 };
 
 type CachedResult = AnalyzeTransectResult;
@@ -167,6 +155,7 @@ function cacheKey(
     rounded,
     filters.startDate,
     filters.endDate,
+    normalizeMonths(filters.months ?? []).join(","),
     filters.cloudPercent,
     spacingMeters,
   ].join("|");
@@ -213,7 +202,6 @@ export async function analyzeTransect({
   spacingMeters = DEFAULT_SAMPLE_SPACING_METERS,
   signal,
   onProgress,
-  onPartial,
   onTiming,
   concurrency = SCENE_REQUEST_CONCURRENCY,
 }: AnalyzeTransectParams): Promise<AnalyzeTransectResult> {
@@ -244,7 +232,6 @@ export async function analyzeTransect({
       sceneCount: cached.sceneCount,
       cacheHits: 0,
       cacheMisses: 0,
-      partialUpdates: 0,
     });
     return cached;
   }
@@ -275,7 +262,6 @@ export async function analyzeTransect({
       sceneCount: 0,
       cacheHits: 0,
       cacheMisses: 0,
-      partialUpdates: 0,
     });
     return result;
   }
@@ -291,8 +277,6 @@ export async function analyzeTransect({
   let completed = 0;
   let cacheHits = 0;
   let cacheMisses = 0;
-  let partialUpdates = 0;
-  let lastPartialAt = -Infinity;
   const sceneTiming: SceneSampleTiming = { parseMs: 0 };
   const failedScenes: string[] = [];
 
@@ -301,26 +285,6 @@ export async function analyzeTransect({
       phase: "sampling",
       completed,
       total: scenes.length,
-    });
-  };
-
-  const reportPartial = () => {
-    if (!onPartial || signal?.aborted) return;
-    const current = now();
-    if (
-      completed !== 1 &&
-      current - lastPartialAt < PARTIAL_UPDATE_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastPartialAt = current;
-    partialUpdates++;
-    onPartial({
-      points,
-      results: finalizeResults(points, observations),
-      lengthM,
-      sceneCount: scenes.length,
-      failedScenes: [...failedScenes],
     });
   };
 
@@ -388,7 +352,6 @@ export async function analyzeTransect({
       failedScenes.push(scene.name);
       completed++;
       reportProgress();
-      reportPartial();
       return;
     }
 
@@ -402,7 +365,6 @@ export async function analyzeTransect({
     }
     completed++;
     reportProgress();
-    reportPartial();
   };
 
   onProgress?.({ phase: "sampling", completed: 0, total: scenes.length });
@@ -479,7 +441,6 @@ export async function analyzeTransect({
     sceneCount: scenes.length,
     cacheHits,
     cacheMisses,
-    partialUpdates,
   });
   return result;
 }

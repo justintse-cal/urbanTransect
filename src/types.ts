@@ -26,6 +26,8 @@ export type AnalysisFilters = {
   startDate: string;
   /** ISO yyyy-mm-dd */
   endDate: string;
+  /** Months to keep, 1 (January) to 12 (December). */
+  months: number[];
   /** 0-100 */
   cloudPercent: number;
 };

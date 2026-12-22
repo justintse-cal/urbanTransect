@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   base: "./",
   // Expose the reference-style LANDSAT_LEVEL_2_* env vars to the client bundle.
-  // Both are public URLs; never put secrets in any exposed variable.
+  // The proxy URL is public; never put secrets in any exposed variable.
   envPrefix: ["VITE_", "LANDSAT_LEVEL_2_"],
   server: {
     port: 5173,

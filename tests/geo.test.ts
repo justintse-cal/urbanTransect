@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatDistanceMeters,
   haversineMeters,
   lonLatToWebMercator,
+  polylineMetrics,
   toLonLatPath,
   webMercatorToLonLat,
 } from "../src/lib/geo";
@@ -48,5 +50,23 @@ describe("web mercator helpers", () => {
     const meters = haversineMeters([114.1684, 22.2937], [114.187, 22.351]);
     expect(meters).toBeGreaterThan(6000);
     expect(meters).toBeLessThan(7500);
+  });
+
+  it("finds the length and midpoint of a multi-segment polyline", () => {
+    const vertices: [number, number][] = [
+      [114.17, 22.3],
+      [114.18, 22.3],
+    ];
+    const { lengthM, midpoint } = polylineMetrics(vertices);
+    expect(lengthM).toBeCloseTo(haversineMeters(vertices[0], vertices[1]), 6);
+    expect(midpoint?.[0]).toBeCloseTo(114.175, 5);
+    expect(midpoint?.[1]).toBeCloseTo(22.3, 5);
+    expect(polylineMetrics([vertices[0]])).toEqual({ lengthM: 0, midpoint: null });
+  });
+
+  it("formats distances in metres and kilometres", () => {
+    expect(formatDistanceMeters(0)).toBe("0 m");
+    expect(formatDistanceMeters(345.4)).toBe("345 m");
+    expect(formatDistanceMeters(1234)).toBe("1.23 km");
   });
 });

@@ -20,7 +20,6 @@ vi.mock("../src/services/landsat/samples", () => ({
 import {
   analyzeTransect,
   clearAnalysisCache,
-  type AnalyzeTransectPartial,
   type AnalyzeTransectTiming,
 } from "../src/services/landsat/analyzeTransect";
 import { queryScenes } from "../src/services/landsat/queryScenes";
@@ -37,6 +36,7 @@ const vertices: LonLat[] = [
 const filters: AnalysisFilters = {
   startDate: "2021-01-01",
   endDate: "2026-01-01",
+  months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   cloudPercent: 20,
 };
 
@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 
 describe("analyzeTransect sampling pool", () => {
-  it("respects concurrency, aggregates mean/SD, and sends partial results", async () => {
+  it("respects concurrency and aggregates mean/SD", async () => {
     queryScenesMock.mockResolvedValue([scene(1), scene(2), scene(3)]);
 
     let active = 0;
@@ -93,7 +93,6 @@ describe("analyzeTransect sampling pool", () => {
       return samplesFor(currentScene.objectId);
     });
 
-    const partials: AnalyzeTransectPartial[] = [];
     const timings: AnalyzeTransectTiming[] = [];
     const result = await analyzeTransect({
       serviceUrl: "https://example.test/Landsat",
@@ -101,7 +100,6 @@ describe("analyzeTransect sampling pool", () => {
       filters,
       spacingMeters: 100,
       concurrency: 2,
-      onPartial: (partial) => partials.push(partial),
       onTiming: (timing) => timings.push(timing),
     });
 
@@ -118,8 +116,6 @@ describe("analyzeTransect sampling pool", () => {
     expect(result.results[1].ndvi.sd).toBeCloseTo(Math.sqrt(0.02), 10);
     expect(result.results[2].ndvi.mean).toBeNull();
 
-    expect(partials.length).toBeGreaterThan(0);
-    expect(partials[partials.length - 1].sceneCount).toBe(3);
     expect(timings[0].cacheMisses).toBe(3);
     expect(timings[0].cacheHits).toBe(0);
     expect(timings[0].sceneCount).toBe(3);

@@ -9,6 +9,7 @@ import type { AnalysisFilters } from "../src/types";
 const validFilters: AnalysisFilters = {
   startDate: "2021-01-01",
   endDate: "2026-01-01",
+  months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   cloudPercent: 20,
 };
 
@@ -31,6 +32,22 @@ describe("validateFilters", () => {
         endDate: "2026-01-01",
       }),
     ).toMatch(/on or after/);
+  });
+
+  it("rejects missing or invalid months", () => {
+    expect(validateFilters({ ...validFilters, months: [] })).toMatch(
+      /at least one month/,
+    );
+    expect(validateFilters({ ...validFilters, months: [0] })).toMatch(
+      /Months must be/,
+    );
+    expect(validateFilters({ ...validFilters, months: [13] })).toMatch(
+      /Months must be/,
+    );
+    expect(validateFilters({ ...validFilters, months: [1.5] })).toMatch(
+      /Months must be/,
+    );
+    expect(validateFilters({ ...validFilters, months: [1, 12] })).toBeNull();
   });
 
   it("rejects out-of-range cloud cover", () => {
@@ -58,6 +75,17 @@ describe("buildSceneWhere", () => {
       "acquisitiondate <= timestamp '2026-01-01 23:59:59'",
     );
     expect(where).toContain("cloudcover <= 0.2");
+  });
+
+  it("adds a month clause only when some months are excluded", () => {
+    expect(buildSceneWhere(validFilters)).not.toContain("EXTRACT");
+    const where = buildSceneWhere({
+      ...validFilters,
+      months: [7, 1, 7, 12],
+    });
+    expect(where).toContain(
+      "EXTRACT(MONTH FROM acquisitiondate) IN (1, 7, 12)",
+    );
   });
 
   it("converts percent thresholds to fractions", () => {

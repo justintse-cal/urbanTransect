@@ -66,3 +66,56 @@ export function haversineMeters(a: LonLat, b: LonLat): number {
     Math.cos(lat1) * Math.cos(lat2) * sinDLon * sinDLon;
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+export type PolylineMetrics = {
+  lengthM: number;
+  midpoint: LonLat | null;
+};
+
+/** Total geodesic length and the point halfway along a lon/lat polyline. */
+export function polylineMetrics(vertices: LonLat[]): PolylineMetrics {
+  if (vertices.length < 2) return { lengthM: 0, midpoint: null };
+
+  const segmentLengths: number[] = [];
+  let lengthM = 0;
+  for (let i = 1; i < vertices.length; i++) {
+    const segmentLength = haversineMeters(vertices[i - 1], vertices[i]);
+    segmentLengths.push(segmentLength);
+    lengthM += segmentLength;
+  }
+
+  if (lengthM <= 0) {
+    return { lengthM: 0, midpoint: [vertices[0][0], vertices[0][1]] };
+  }
+
+  let remaining = lengthM / 2;
+  for (let i = 0; i < segmentLengths.length; i++) {
+    const segmentLength = segmentLengths[i];
+    if (remaining <= segmentLength || i === segmentLengths.length - 1) {
+      const t =
+        segmentLength > 0
+          ? Math.max(0, Math.min(1, remaining / segmentLength))
+          : 0;
+      const start = vertices[i];
+      const end = vertices[i + 1];
+      return {
+        lengthM,
+        midpoint: [
+          start[0] + (end[0] - start[0]) * t,
+          start[1] + (end[1] - start[1]) * t,
+        ],
+      };
+    }
+    remaining -= segmentLength;
+  }
+
+  const last = vertices[vertices.length - 1];
+  return { lengthM, midpoint: [last[0], last[1]] };
+}
+
+/** Format a length in metres as text: metres below 1 km, kilometres above. */
+export function formatDistanceMeters(lengthM: number): string {
+  if (!Number.isFinite(lengthM) || lengthM <= 0) return "0 m";
+  if (lengthM >= 1000) return `${(lengthM / 1000).toFixed(2)} km`;
+  return `${Math.round(lengthM)} m`;
+}

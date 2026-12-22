@@ -10,7 +10,13 @@ import type EsriMapView from "@arcgis/core/views/MapView.js";
 import "@arcgis/map-components/components/arcgis-map";
 import { HONG_KONG_VIEW } from "../config";
 import { createBasemap, type BasemapId } from "../lib/basemaps";
-import { toLonLatPath } from "../lib/geo";
+import { SENTINEL_LANDCOVER_SERVICE_URL } from "../services/landcover/sentinelLandcover";
+import {
+  formatDistanceMeters,
+  haversineMeters,
+  polylineMetrics,
+  toLonLatPath,
+} from "../lib/geo";
 import type { LonLat } from "../types";
 
 export type MapViewProps = {
@@ -44,6 +50,9 @@ export function MapView({
   const mapElementRef = useRef<HTMLArcgisMapElement | null>(null);
   const sketchRef = useRef<SketchViewModel | null>(null);
   const layerRef = useRef<GraphicsLayer | null>(null);
+  const distanceLayerRef = useRef<GraphicsLayer | null>(null);
+  const distanceLabelRef = useRef<Graphic | null>(null);
+  const lastTransectGraphicRef = useRef<Graphic | null>(null);
   const highlightLayerRef = useRef<GraphicsLayer | null>(null);
   const highlightGraphicRef = useRef<Graphic | null>(null);
   const callbacksRef = useRef({ onReady, onTransectComplete, onDrawingChange });
@@ -77,17 +86,74 @@ export function MapView({
       title: "Landsat C2 L2 imagery",
       visible: false,
     });
+    const landCoverLayer = new ImageryLayer({
+      url: SENTINEL_LANDCOVER_SERVICE_URL,
+      title: "Sentinel-2 10 m land cover",
+      visible: false,
+    });
     const transectLayer = new GraphicsLayer({
       title: "Transect",
       visible: true,
+    });
+    const distanceLayer = new GraphicsLayer({
+      title: "Transect distance",
+      visible: true,
+      listMode: "hide",
     });
     const highlightLayer = new GraphicsLayer({
       title: "Hovered sample point",
       visible: true,
     });
-    map.addMany([imageryLayer, transectLayer, highlightLayer]);
+    map.addMany([
+      imageryLayer,
+      landCoverLayer,
+      transectLayer,
+      distanceLayer,
+      highlightLayer,
+    ]);
     layerRef.current = transectLayer;
+    distanceLayerRef.current = distanceLayer;
     highlightLayerRef.current = highlightLayer;
+
+    const setDistanceLabel = (vertices: LonLat[]) => {
+      const labelLayer = distanceLayerRef.current;
+      if (!labelLayer) return;
+      if (distanceLabelRef.current) {
+        labelLayer.remove(distanceLabelRef.current);
+        distanceLabelRef.current = null;
+      }
+
+      const { lengthM, midpoint } = polylineMetrics(vertices);
+      if (!midpoint || lengthM <= 0) return;
+
+      const label = new Graphic({
+        geometry: new Point({ longitude: midpoint[0], latitude: midpoint[1] }),
+        symbol: {
+          type: "text",
+          text: formatDistanceMeters(lengthM),
+          color: "#0b3d91",
+          haloColor: "#ffffff",
+          haloSize: 2,
+          font: { size: 12, weight: "bold", family: "sans-serif" },
+          horizontalAlignment: "center",
+          verticalAlignment: "bottom",
+          yoffset: 10,
+        },
+      });
+      labelLayer.add(label);
+      distanceLabelRef.current = label;
+    };
+
+    const getGeometryVertices = (
+      geometry: Polyline | null | undefined,
+    ): LonLat[] => {
+      if (!geometry) return [];
+      const firstPath = geometry.paths?.[0];
+      return toLonLatPath(
+        firstPath as number[][] | undefined,
+        geometry.spatialReference,
+      );
+    };
 
     const sketchVM = new SketchViewModel({
       view,
@@ -104,10 +170,42 @@ export function MapView({
     sketchVM.on("create", (createEvent) => {
       if (createEvent.state === "start" || createEvent.state === "active") {
         callbacksRef.current.onDrawingChange(true);
+
+        // Combine the committed sketch vertices with the cursor while drawing
+        // so the total distance label follows the line being drawn.
+        const vertices = getGeometryVertices(
+          createEvent.graphic?.geometry as Polyline | null | undefined,
+        );
+        const info = createEvent.toolEventInfo;
+        if (info?.type === "cursor-update") {
+          const [cursor] = toLonLatPath(
+            [info.coordinates],
+            view.spatialReference,
+          );
+          if (cursor) {
+            const last = vertices[vertices.length - 1];
+            if (!last || haversineMeters(last, cursor) > 0.01) {
+              vertices.push(cursor);
+            }
+          }
+        }
+        setDistanceLabel(vertices);
         return;
       }
 
       callbacksRef.current.onDrawingChange(false);
+
+      if (createEvent.state === "cancel") {
+        setDistanceLabel(
+          getGeometryVertices(
+            lastTransectGraphicRef.current?.geometry as
+              | Polyline
+              | null
+              | undefined,
+          ),
+        );
+        return;
+      }
 
       if (createEvent.state !== "complete" || !createEvent.graphic?.geometry) {
         return;
@@ -120,15 +218,15 @@ export function MapView({
           graphics.remove(graphic);
         }
       }
+      lastTransectGraphicRef.current = created;
 
       const polyline = created.geometry as Polyline;
-      const firstPath = polyline.paths?.[0];
-      const vertices = toLonLatPath(
-        firstPath as number[][] | undefined,
-        polyline.spatialReference,
-      );
+      const vertices = getGeometryVertices(polyline);
       if (vertices.length >= 2) {
+        setDistanceLabel(vertices);
         callbacksRef.current.onTransectComplete(vertices);
+      } else {
+        setDistanceLabel([]);
       }
     });
 

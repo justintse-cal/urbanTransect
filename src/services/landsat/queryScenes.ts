@@ -25,10 +25,20 @@ function isValidIsoDate(value: string): boolean {
 /** Returns a user-facing validation message, or null when the filters are valid. */
 export function validateFilters(filters: AnalysisFilters): string | null {
   if (!filters || typeof filters !== "object") return "Missing filter values.";
-  const { startDate, endDate, cloudPercent } = filters;
+  const { startDate, endDate, months, cloudPercent } = filters;
   if (!isValidIsoDate(startDate)) return "Start date must be a valid date.";
   if (!isValidIsoDate(endDate)) return "End date must be a valid date.";
   if (startDate > endDate) return "End date must be on or after the start date.";
+  if (!Array.isArray(months) || months.length === 0) {
+    return "Select at least one month.";
+  }
+  if (
+    months.some(
+      (month) => !Number.isInteger(month) || month < 1 || month > 12,
+    )
+  ) {
+    return "Months must be between 1 (January) and 12 (December).";
+  }
   if (
     typeof cloudPercent !== "number" ||
     !Number.isFinite(cloudPercent) ||
@@ -40,6 +50,13 @@ export function validateFilters(filters: AnalysisFilters): string | null {
   return null;
 }
 
+/** Sorted unique month numbers from the filter, keeping 1-12 only. */
+export function normalizeMonths(months: number[]): number[] {
+  return [...new Set(months.filter((month) => Number.isInteger(month) && month >= 1 && month <= 12))].sort(
+    (a, b) => a - b,
+  );
+}
+
 /**
  * Build the scene catalog WHERE clause.
  * Landsat 8 + 9 only, Tier 1, inclusive date range, scene cloud cover <= threshold.
@@ -49,13 +66,20 @@ export function validateFilters(filters: AnalysisFilters): string | null {
  */
 export function buildSceneWhere(filters: AnalysisFilters): string {
   const cloudFraction = Math.max(0, Math.min(1, filters.cloudPercent / 100));
-  return [
+  const clauses = [
     "category = 1",
     "(name LIKE 'LC08%_T1' OR name LIKE 'LC09%_T1')",
     `acquisitiondate >= timestamp '${filters.startDate} 00:00:00'`,
     `acquisitiondate <= timestamp '${filters.endDate} 23:59:59'`,
     `cloudcover <= ${Number(cloudFraction.toFixed(6))}`,
-  ].join(" AND ");
+  ];
+  const months = normalizeMonths(filters.months ?? []);
+  if (months.length > 0 && months.length < 12) {
+    clauses.push(
+      `EXTRACT(MONTH FROM acquisitiondate) IN (${months.join(", ")})`,
+    );
+  }
+  return clauses.join(" AND ");
 }
 
 function pickNumber(

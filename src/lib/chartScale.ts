@@ -76,13 +76,17 @@ export function computeAxisRange(
   };
 }
 
+/** Upper limit for the LST axis in degrees Celsius. */
+export const MAX_LST_AXIS_CELSIUS = 50;
+
 /**
  * Fit the LST axis to the full plotted range: mean line and mean ± 1 SD band.
+ * The axis top is capped at 50 °C.
  */
 export function computeLstAxisRange(
   results: Array<Pick<TransectPointResult, "lstCelsius">>,
 ): AxisRange {
-  return computeAxisRange(
+  const range = computeAxisRange(
     results.map((result) => result.lstCelsius),
     {
       fallback: { min: 0, max: 40 },
@@ -91,22 +95,22 @@ export function computeLstAxisRange(
       minPadding: 1.5,
     },
   );
+  if (range.max <= MAX_LST_AXIS_CELSIUS) return range;
+  return {
+    min: Math.min(range.min, MAX_LST_AXIS_CELSIUS - 1),
+    max: MAX_LST_AXIS_CELSIUS,
+  };
 }
 
+/** Fixed NDVI axis limits. */
+export const NDVI_AXIS_MIN = -1;
+export const NDVI_AXIS_MAX = 1;
+
 /**
- * Keep the familiar NDVI range when the plotted band fits inside it.
- * Expand with nice steps when mean ± 1 SD falls outside.
+ * Cap the NDVI axis at the valid NDVI range, -1 to 1.
  */
 export function computeNdviAxisRange(
-  results: Array<Pick<TransectPointResult, "ndvi">>,
+  _results: Array<Pick<TransectPointResult, "ndvi">>,
 ): AxisRange {
-  return computeAxisRange(
-    results.map((result) => result.ndvi),
-    {
-      fallback: { min: -0.2, max: 1 },
-      baseRange: { min: -0.2, max: 1 },
-      paddingRatio: 0.1,
-      minPadding: 0.05,
-    },
-  );
+  return { min: NDVI_AXIS_MIN, max: NDVI_AXIS_MAX };
 }

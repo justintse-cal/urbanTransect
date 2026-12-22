@@ -44,6 +44,14 @@ describe("computeLstAxisRange", () => {
     expect(range.max).toBeGreaterThanOrEqual(38);
   });
 
+  it("caps the axis top at 50 °C", () => {
+    const range = computeLstAxisRange([
+      point(EMPTY, { mean: 55, sd: 4 }),
+    ]);
+    expect(range.max).toBe(50);
+    expect(range.min).toBeLessThan(50);
+  });
+
   it("returns a fallback range when no LST means exist", () => {
     expect(computeLstAxisRange([])).toEqual({ min: 0, max: 40 });
     expect(computeLstAxisRange([point()])).toEqual({ min: 0, max: 40 });
@@ -51,21 +59,24 @@ describe("computeLstAxisRange", () => {
 });
 
 describe("computeNdviAxisRange", () => {
-  it("keeps the base NDVI range when the band fits inside it", () => {
+  it("caps the NDVI range at -1 to 1", () => {
     const range = computeNdviAxisRange([
       point({ mean: 0.2, sd: 0.1 }),
       point({ mean: 0.5, sd: 0.1 }),
     ]);
-    expect(range).toEqual({ min: -0.2, max: 1 });
+    expect(range).toEqual({ min: -1, max: 1 });
   });
 
-  it("expands when the SD band falls outside the base range", () => {
-    const range = computeNdviAxisRange([point({ mean: 0.9, sd: 0.3 })]);
-    expect(range.min).toBeLessThanOrEqual(-0.2);
-    expect(range.max).toBeGreaterThanOrEqual(1.2);
+  it("does not expand past -1 or 1 when the SD band falls outside", () => {
+    const range = computeNdviAxisRange([
+      point({ mean: 0.9, sd: 0.3 }),
+      point({ mean: -0.8, sd: 0.4 }),
+    ]);
+    expect(range).toEqual({ min: -1, max: 1 });
   });
 
-  it("returns a fallback range when no NDVI means exist", () => {
-    expect(computeNdviAxisRange([point()])).toEqual({ min: -0.2, max: 1 });
+  it("returns the -1 to 1 range when no NDVI means exist", () => {
+    expect(computeNdviAxisRange([point()])).toEqual({ min: -1, max: 1 });
+    expect(computeNdviAxisRange([])).toEqual({ min: -1, max: 1 });
   });
 });
