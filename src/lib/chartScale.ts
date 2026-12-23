@@ -15,6 +15,8 @@ export type AxisRangeOptions = {
   minPadding?: number;
   /** Optional fixed range to keep when all plotted values fall inside it. */
   baseRange?: AxisRange;
+  /** Snap limits to nice steps. Set false for a tight axis. Defaults to true. */
+  snapToStep?: boolean;
 };
 
 function niceStep(span: number): number {
@@ -40,6 +42,7 @@ export function computeAxisRange(
     paddingRatio = 0.08,
     minPadding = 0,
     baseRange,
+    snapToStep = true,
   } = options;
 
   let low = Infinity;
@@ -68,20 +71,23 @@ export function computeAxisRange(
 
   const span = Math.max(high - low, minSpan);
   const padding = Math.max(span * paddingRatio, minPadding);
-  const step = niceStep(span + padding * 2);
+  const paddedMin = low - padding;
+  const paddedMax = high + padding;
 
+  if (!snapToStep) {
+    return { min: paddedMin, max: paddedMax };
+  }
+
+  const step = niceStep(paddedMax - paddedMin);
   return {
-    min: Math.floor((low - padding) / step) * step,
-    max: Math.ceil((high + padding) / step) * step,
+    min: Math.floor(paddedMin / step) * step,
+    max: Math.ceil(paddedMax / step) * step,
   };
 }
 
-/** Upper limit for the LST axis in degrees Celsius. */
-export const MAX_LST_AXIS_CELSIUS = 50;
-
 /**
- * Fit the LST axis to the full plotted range: mean line and mean ± 1 SD band.
- * The axis top is capped at 50 °C.
+ * Fit the LST axis tightly to the full plotted range: mean line and
+ * mean ± 1 SD band, plus a small padding below and above.
  */
 export function computeLstAxisRange(
   results: Array<Pick<TransectPointResult, "lstCelsius">>,
@@ -90,15 +96,15 @@ export function computeLstAxisRange(
     results.map((result) => result.lstCelsius),
     {
       fallback: { min: 0, max: 40 },
-      minSpan: 4,
-      paddingRatio: 0.25,
-      minPadding: 1.5,
+      minSpan: 1,
+      paddingRatio: 0.05,
+      minPadding: 0.5,
+      snapToStep: false,
     },
   );
-  if (range.max <= MAX_LST_AXIS_CELSIUS) return range;
   return {
-    min: Math.min(range.min, MAX_LST_AXIS_CELSIUS - 1),
-    max: MAX_LST_AXIS_CELSIUS,
+    min: Math.floor(range.min),
+    max: Math.ceil(range.max),
   };
 }
 

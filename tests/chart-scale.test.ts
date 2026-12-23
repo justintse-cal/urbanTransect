@@ -44,12 +44,25 @@ describe("computeLstAxisRange", () => {
     expect(range.max).toBeGreaterThanOrEqual(38);
   });
 
-  it("caps the axis top at 50 °C", () => {
+  it("stays dynamic above 50 °C without clipping", () => {
     const range = computeLstAxisRange([
       point(EMPTY, { mean: 55, sd: 4 }),
     ]);
-    expect(range.max).toBe(50);
-    expect(range.min).toBeLessThan(50);
+    expect(range.max).toBeGreaterThan(59);
+    expect(range.min).toBeLessThan(51);
+  });
+
+  it("uses slight padding around the lowest and highest values", () => {
+    const range = computeLstAxisRange([
+      point(EMPTY, { mean: 25, sd: 0 }),
+      point(EMPTY, { mean: 31, sd: 0 }),
+    ]);
+    expect(Number.isInteger(range.min)).toBe(true);
+    expect(Number.isInteger(range.max)).toBe(true);
+    expect(range.min).toBeLessThan(25);
+    expect(range.max).toBeGreaterThan(31);
+    expect(range.min).toBeGreaterThanOrEqual(23);
+    expect(range.max).toBeLessThanOrEqual(33);
   });
 
   it("returns a fallback range when no LST means exist", () => {

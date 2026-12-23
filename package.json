@@ -9,8 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "proxy:create": "node scripts/create-proxy.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "@arcgis/core": "^5.2.13",

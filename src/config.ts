@@ -1,20 +1,5 @@
-export const DEFAULT_SERVICE_URL =
-  "https://landsat.imagery1.arcgis.com/arcgis/rest/services/LandsatC2L2/ImageServer";
-
-function normalizeUrl(value: string): string {
-  return value.trim().replace(/\/+$/, "");
-}
-
-/**
- * ArcGIS hosted proxy URL for the Landsat Level-2 ImageServer. The public
- * proxy lets the app load Landsat data without user sign-in.
- */
-export const LANDSAT_PROXY_SERVICE_URL =
-  normalizeUrl(import.meta.env.LANDSAT_LEVEL_2_PROXY_SERVICE_URL || "") ||
-  null;
-
 export const LANDSAT_SERVICE_URL =
-  LANDSAT_PROXY_SERVICE_URL ?? DEFAULT_SERVICE_URL;
+  "https://landsat.imagery1.arcgis.com/arcgis/rest/services/LandsatC2L2/ImageServer";
 
 /** All calendar months, January (1) to December (12). */
 export const ALL_MONTHS: number[] = [

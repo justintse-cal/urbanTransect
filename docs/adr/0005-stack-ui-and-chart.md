@@ -35,10 +35,8 @@ Current Esri guidance (checked 2026-12):
 - `@arcgis/core` (5.2.x), `@arcgis/map-components` (5.2.x), `@esri/calcite-components` (5.2.x).
 - **Chart.js 4** integrated directly in a React component via canvas ref (no extra wrapper dependency required).
 - No Calcite React wrapper (`@esri/calcite-components-react` is deprecated in 5.x).
-- Env (`.env.local`, git-ignored; `.env.example` committed):
+- Env (`.env.local`, git-ignored):
   - `VITE_ARCGIS_CLIENT_ID=PCiGM2uWAuQgRKe8` (sign-in mode)
-  - `LANDSAT_LEVEL_2_PROXY_SERVICE_URL=<hosted proxy URL>` (optional; proxy mode, written by `npm run proxy:create`; ADR 0006)
-  - `LANDSAT_LEVEL_2_ORIGINAL_SERVICE_URL=https://landsat.imagery1.arcgis.com/arcgis/rest/services/LandsatC2L2/ImageServer` (optional direct override)
 - Static SPA build (`npm run build` → `dist/`), deployable to any static HTTPS host; production OAuth redirect URL `https://<host>/oauth-callback.html` added to the Location Platform OAuth item then.
 
 ### Auth plumbing

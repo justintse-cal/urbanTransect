@@ -3,13 +3,19 @@ import Graphic from "@arcgis/core/Graphic.js";
 import Point from "@arcgis/core/geometry/Point.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import ImageryLayer from "@arcgis/core/layers/ImageryLayer.js";
+import type VectorTileLayer from "@arcgis/core/layers/VectorTileLayer.js";
 import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
 import type Polyline from "@arcgis/core/geometry/Polyline.js";
 import type EsriMap from "@arcgis/core/Map.js";
 import type EsriMapView from "@arcgis/core/views/MapView.js";
 import "@arcgis/map-components/components/arcgis-map";
 import { HONG_KONG_VIEW } from "../config";
-import { createBasemap, type BasemapId } from "../lib/basemaps";
+import {
+  createBasemap,
+  createImageryHybridLabels,
+  usesHybridLabels,
+  type BasemapId,
+} from "../lib/basemaps";
 import { SENTINEL_LANDCOVER_SERVICE_URL } from "../services/landcover/sentinelLandcover";
 import {
   formatDistanceMeters,
@@ -55,8 +61,29 @@ export function MapView({
   const lastTransectGraphicRef = useRef<Graphic | null>(null);
   const highlightLayerRef = useRef<GraphicsLayer | null>(null);
   const highlightGraphicRef = useRef<Graphic | null>(null);
+  const hybridLabelsRef = useRef<VectorTileLayer | null>(null);
+  const basemapIdRef = useRef(basemapId);
+  basemapIdRef.current = basemapId;
   const callbacksRef = useRef({ onReady, onTransectComplete, onDrawingChange });
   callbacksRef.current = { onReady, onTransectComplete, onDrawingChange };
+
+  // Keep the Imagery Hybrid labels as the lowest operational layer so they
+  // stay above the basemap and below the data layers.
+  const syncHybridLabels = (map: EsriMap | null | undefined, id: BasemapId) => {
+    if (!map) return;
+    const current = hybridLabelsRef.current;
+    if (usesHybridLabels(id)) {
+      if (!current) {
+        const layer = createImageryHybridLabels();
+        hybridLabelsRef.current = layer;
+        map.add(layer, 0);
+      } else if (!map.layers.includes(current)) {
+        map.add(current, 0);
+      }
+    } else if (current && map.layers.includes(current)) {
+      map.remove(current);
+    }
+  };
 
   useEffect(() => {
     const element = mapElementRef.current;
@@ -64,6 +91,7 @@ export function MapView({
     const basemap = createBasemap(basemapId);
     if (element.map) {
       element.map.basemap = basemap;
+      syncHybridLabels(element.map, basemapId);
     } else {
       element.basemap = basemap;
     }
@@ -111,6 +139,7 @@ export function MapView({
       distanceLayer,
       highlightLayer,
     ]);
+    syncHybridLabels(map, basemapIdRef.current);
     layerRef.current = transectLayer;
     distanceLayerRef.current = distanceLayer;
     highlightLayerRef.current = highlightLayer;

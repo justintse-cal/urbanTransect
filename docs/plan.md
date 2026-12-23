@@ -81,9 +81,9 @@ UI state ──▶ queryScenes() ──▶ GET {service}/query  (OAuth via SDK r
 
 ## 4. Authentication & data access ("what you need to do")
 
-**Service:** `https://landsat.imagery1.arcgis.com/arcgis/rest/services/LandsatC2L2/ImageServer` (subscriber content; anonymous → 499 Token Required; direct override with `LANDSAT_LEVEL_2_ORIGINAL_SERVICE_URL`).
+**Service:** `https://landsat.imagery1.arcgis.com/arcgis/rest/services/LandsatC2L2/ImageServer` (subscriber content; anonymous → 499 Token Required).
 
-**Approach (ADR 0001, ADR 0006):** Proxy mode uses an ArcGIS hosted service proxy created with `npm run proxy:create` (`createProxies`) and stored in `LANDSAT_LEVEL_2_PROXY_SERVICE_URL`, so visitors do not sign in. Without a proxy URL, OAuth 2.0 **user authentication** with PKCE in a popup using the Location Platform OAuth application item is used. No client secret, no backend.
+**Approach:** The app requires sign-in. Visitors sign in with an ArcGIS Online organization account or an ArcGIS Developer/Location Platform account that has access to Living Atlas subscriber content. The SDK sign-in prompt and credentials handle all Landsat requests. No client secret, no backend.
 
 ### User checklist (ArcGIS Location Platform)
 
@@ -96,7 +96,6 @@ UI state ──▶ queryScenes() ──▶ GET {service}/query  (OAuth via SDK r
    Do **not** put the client secret in any Vite env variable/browser code.
 4. No item-access/privilege selection is required for user authentication; the app inherits the signed-in account's access. Sign in with your **Location Platform account** (the Landsat item license explicitly allows an ArcGIS Developer account — the former name of Location Platform accounts — or an ArcGIS Online organizational subscriber). Every user of the deployed app signs in with their own entitled ArcGIS account.
 5. When we run the app for the first time, complete the sign-in popup with your account so we can run the access spike (§6, Phase 0).
-6. For anonymous public visitors, create the hosted service proxy with `npm run proxy:create` (`createProxies` REST API) and set `LANDSAT_LEVEL_2_PROXY_SERVICE_URL` to the returned URL (ADR 0006); the app then skips sign-in and uses the proxy for all Landsat requests.
 
 ### SDK wiring
 
@@ -268,7 +267,7 @@ urbanTransect/
 
 | Risk / question | Handling |
 | --- | --- |
-| Location Platform user token rejected by subscriber service (498/499) | Phase 0 spike; use proxy mode via `npm run proxy:create` (ADR 0006), or fall back to a server-side app-auth proxy. |
+| User account rejected by subscriber service (498/499) | Phase 0 spike; confirm the signed-in account has Living Atlas subscriber access, or fall back to a server-side app-auth proxy. |
 | `getSamples` returns 9 or 10 bands / different order / raw DN | Central `bands.ts`; spike verifies; apply USGS scale/offset adapter if needed. |
 | `dataset_id` values differ from expected | Verify via query spike; fallback to `name` prefix `LC08%`/`LC09%`. |
 | `locationId` base/ordering differs for multipoint | Verify; fallback coordinate/order matching. |

@@ -6,9 +6,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   base: "./",
-  // Expose the reference-style LANDSAT_LEVEL_2_* env vars to the client bundle.
-  // The proxy URL is public; never put secrets in any exposed variable.
-  envPrefix: ["VITE_", "LANDSAT_LEVEL_2_"],
   server: {
     port: 5173,
     strictPort: true,

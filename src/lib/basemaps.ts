@@ -38,13 +38,24 @@ function createImageryHybrid(): Basemap {
         title: "World Imagery",
       }),
     ],
-    referenceLayers: [
-      new VectorTileLayer({
-        url: HYBRID_REFERENCE_URL,
-        title: "Hybrid Reference Layer",
-      }),
-    ],
   });
+}
+
+/**
+ * Imagery Hybrid labels, drawn as a regular map layer above the basemap and
+ * below the data layers (basemap reference layers always draw above all
+ * operational layers).
+ */
+export function createImageryHybridLabels(): VectorTileLayer {
+  return new VectorTileLayer({
+    url: HYBRID_REFERENCE_URL,
+    title: "Imagery Hybrid labels",
+    listMode: "hide",
+  });
+}
+
+export function usesHybridLabels(id: BasemapId): boolean {
+  return id === "imagery-hybrid";
 }
 
 function createStreets(): Basemap {

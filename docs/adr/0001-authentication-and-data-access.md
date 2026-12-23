@@ -1,6 +1,6 @@
 # ADR 0001: Authentication and data access — OAuth 2.0 user authentication on ArcGIS Location Platform
 
-- **Status:** Accepted (pending spike verification that a Location Platform user token is accepted by the Landsat service). Proxy mode was added later by ADR 0006; OAuth user sign-in is retained for direct-URL mode.
+- **Status:** Accepted (pending spike verification that a Location Platform user token is accepted by the Landsat service).
 - **Date:** 2026-12-17
 - **Deciders:** User, Buffy
 
@@ -40,7 +40,7 @@ Use **OAuth 2.0 user authentication** (authorization code + PKCE, popup flow) in
 - Host Esri's standard callback page as a static file `public/oauth-callback.html` (from `Esri/jsapi-resources/oauth/oauth-callback.html`). It receives the OAuth response in the popup and hands it to the opener's `IdentityManager`, then closes itself.
 - Copy the source of `Esri/jsapi-resources/oauth/oauth-callback.html` verbatim; it handles both the PKCE authorization-code response (`?code=...&state=...`) and the legacy implicit hash response.
 - Trigger sign-in explicitly through a **Sign in** control (`IdentityManager.getCredential(serviceUrl)`), and track signed-in state through IdentityManager events. The same credential is then attached automatically to all SDK requests against `landsat.imagery1.arcgis.com` (query, getSamples, and the map imagery layer) when requests are issued through `@arcgis/core/request` with `esriConfig.request`.
-- The direct base URL is configurable via `LANDSAT_LEVEL_2_ORIGINAL_SERVICE_URL`, defaulting to the LandsatC2L2 ImageServer URL. Setting `LANDSAT_LEVEL_2_PROXY_SERVICE_URL` to a hosted proxy URL switches the app to public proxy mode instead (ADR 0006).
+- The base URL is the LandsatC2L2 ImageServer URL.
 - The map basemap (light gray canvas) is loaded with the same signed-in session.
 
 ### What the user must do in ArcGIS Location Platform
@@ -64,9 +64,8 @@ With a real sign-in token from the user's Location Platform account:
 2. `GET {serviceUrl}/query` for the Hong Kong test polyline → expect scenes.
 3. `GET {serviceUrl}/getSamples` for one scene → expect band values.
 
-If the token is rejected with 498/499 despite successful sign-in, stop and fall back to one of:
-- **App authentication proxy:** a minimal server function (e.g., Vercel/Netlify/Cloudflare function) using the OAuth credentials' client ID + secret to mint app tokens, proxying service requests; or
-- **ArcGIS hosted service proxy:** create the proxy with `npm run proxy:create` (`createProxies` REST API) and set `LANDSAT_LEVEL_2_PROXY_SERVICE_URL` to the returned `utility.arcgis.com/sharing/appservices/...` URL (see ADR 0006).
+If the token is rejected with 498/499 despite successful sign-in, stop and fall back to:
+- **App authentication proxy:** a minimal server function (e.g., Vercel/Netlify/Cloudflare function) using the OAuth credentials' client ID + secret to mint app tokens, proxying service requests.
 
 ## Consequences
 
@@ -79,7 +78,6 @@ If the token is rejected with 498/499 despite successful sign-in, stop and fall 
 
 | Option | Why not chosen |
 | --- | --- |
-| Service proxy (reference app style) | Previously considered unavailable with a Location Platform account alone; now implemented via `npm run proxy:create` as proxy mode (ADR 0006), pending live verification that the portal accepts the registered app item. |
 | In-app API key | Living Atlas subscriber service access is account/entitlement based; API keys are for Location Platform services and would be exposed in the bundle. Not reliable for this layer. |
 | App authentication in the browser | Requires a client secret; cannot be safely embedded in a SPA. |
 | Server-side proxy from day one | Unneeded if Location Platform user tokens work; adds hosting/secret management. Kept as documented fallback. |

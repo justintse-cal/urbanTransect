@@ -31,8 +31,6 @@ jobs:
         run: npm ci
 
       - name: Build app
-        env:
-          LANDSAT_LEVEL_2_PROXY_SERVICE_URL: ${{ vars.LANDSAT_LEVEL_2_PROXY_SERVICE_URL || secrets.LANDSAT_LEVEL_2_PROXY_SERVICE_URL }}
         run: npm run build
 
       - name: Configure GitHub Pages

@@ -9,7 +9,7 @@ Built with React, TypeScript, Vite, Calcite Design System, and the ArcGIS Maps S
 - **Map and drawing:** Search for a place, switch basemaps, and draw a multi-vertex transect. The total distance is shown along the line on the map. Double-click or press Enter to finish.
 - **Layers:** Open the layer list to show or hide the Landsat imagery layer and the Sentinel-2 land-cover layer. Both are off by default.
 - **Filters:** Pick a start date, end date, months, cloud-cover limit, and point spacing (30–300 m).
-- **NDVI and LST charts:** Each chart shows a mean line and a shaded mean ± 1 SD band. The NDVI axis runs from -1 to 1. A **Smooth lines** checkbox is on by default and switches curve smoothing on or off. The LST axis stops at 50 °C. Hover the chart to highlight the matching point on the map.
+- **NDVI and LST charts:** Each chart shows a mean line and a shaded mean ± 1 SD band. The NDVI axis runs from -1 to 1. A **Smooth lines** checkbox is on by default and switches curve smoothing on or off. The LST axis fits the plotted values with slight padding above and below. Hover the chart to highlight the matching point on the map.
 - **Land cover:** A Sentinel-2 10 m land-cover bar sits below the chart. It uses the latest yearly layer in the selected date range. A centered legend lists the classes along the transect.
 - **Loading:** A spinner shows while sampling runs. The chart appears when the calculation is done.
 
@@ -24,28 +24,10 @@ Built with React, TypeScript, Vite, Calcite Design System, and the ArcGIS Maps S
 You need Node.js 22 or newer and npm.
 
 1. Install dependencies: `npm install`
-2. Make sure `.env.local` contains the Landsat proxy URL:
+2. Start the app: `npm run dev`
+3. Open http://localhost:5173 in a browser.
 
-   ```bash
-   LANDSAT_LEVEL_2_PROXY_SERVICE_URL=<your ArcGIS hosted proxy URL>
-   ```
-
-3. Start the app: `npm run dev`
-4. Open http://localhost:5173 in a browser.
-
-The app loads Landsat data through the public ArcGIS hosted proxy, so visitors do not sign in.
-
-## Landsat proxy
-
-To create or update the proxy, run:
-
-```bash
-ARCGIS_TOKEN="<temporary ArcGIS user token>" npm run proxy:create
-```
-
-The script creates or reuses the proxy for the Landsat Level-2 image service and writes its URL to `.env.local` as `LANDSAT_LEVEL_2_PROXY_SERVICE_URL`. Restart `npm run dev` if it is already running. The token is never written to disk.
-
-Optional script settings: `ARCGIS_APP_ITEM_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_PROXY_REFERRERS`, `ARCGIS_PROXY_HITS_PER_INTERVAL`, `ARCGIS_PROXY_INTERVAL_SECONDS`. Pass `-- --no-write-env` to skip editing `.env.local`.
+The Landsat Level-2 image service is subscriber content. Visitors must sign in with an ArcGIS Online organization account or an ArcGIS Developer/Location Platform account that has access to Living Atlas subscriber content. The page shows the ArcGIS sign-in prompt, and the map and analysis use that sign-in.
 
 ## Scripts
 
@@ -56,7 +38,6 @@ Optional script settings: `ARCGIS_APP_ITEM_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_PRO
 | `npm run preview` | Preview the production build |
 | `npm run typecheck` | Run TypeScript checks |
 | `npm test` | Run unit tests with Vitest |
-| `npm run proxy:create` | Create the Landsat proxy and write it to `.env.local` |
 
 ## How the analysis works
 

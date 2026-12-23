@@ -806,10 +806,11 @@ export function App() {
               observations are reduced per point to a mean and a sample
               standard deviation for NDVI and LST. The chart draws the mean
               line and a shaded mean ± 1 SD band. Each y-axis fits the plotted
-              band and line, with the LST axis capped at 50 °C. Turn Smooth
-              lines on or off in the chart panel; smoothing changes the curve
-              only, not the values. While a line is drawn or after it is
-              finished, its total distance is shown along the line on the map.
+              band and line, with a small padding below the lowest and above
+              the highest plotted value. Turn Smooth lines on or off in the
+              chart panel; smoothing changes the curve only, not the values.
+              While a line is drawn or after it is finished, its total distance
+              is shown along the line on the map.
             </p>
           </section>
 

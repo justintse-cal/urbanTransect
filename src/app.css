@@ -183,12 +183,16 @@ body {
 
 .bottom-panel__header-row {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .controls {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
   display: flex;
   flex-wrap: nowrap;
@@ -198,6 +202,7 @@ body {
 
 .bottom-panel__toggle {
   flex: 0 0 auto;
+  align-self: flex-start;
 }
 
 .chart-option {
@@ -210,14 +215,20 @@ body {
 }
 
 .control-field {
+  flex: 0 0 160px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 132px;
 }
 
+.control-field calcite-input-date-picker {
+  display: block;
+  width: 100%;
+}
+
 .control-field--slider {
-  flex: 1 1 160px;
+  flex: 1 0 160px;
   min-width: 130px;
 }
 

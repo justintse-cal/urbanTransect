@@ -122,8 +122,6 @@ Terms used in `docs/plan.md` and the ADRs. Definitions describe how this project
 
 **App authentication** — Server-side OAuth client-credentials flow using Client ID + Client Secret to mint app tokens for public anonymous apps. Not used in v1; documented fallback.
 
-**Service proxy / utility service proxy** — ArcGIS hosted proxy URL created on a registered app item with the `createProxies` REST operation (for example `https://utility.arcgis.com/sharing/appservices/<proxyId>/rest/services/...`). It stores and manages credentials, provides authentication for premium content, and can restrict usage by rate limit and allowed referrers. In this project it is created by `npm run proxy:create` and stored in `LANDSAT_LEVEL_2_PROXY_SERVICE_URL`; when set, the app runs in **proxy mode** with no visitor sign-in (ADR 0006).
-
 **Token / access token** — OAuth credential attached to service requests; anonymous calls to the Landsat service fail with 499.
 
 **Service error 498 / 499** — Invalid/expired token (498) and token required/missing (499) from ArcGIS REST services.
