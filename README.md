@@ -1,13 +1,13 @@
 # Urban Transect — NDVI & Land Surface Temperature
 
-Urban Transect is a map-based app for Hong Kong. Draw a line on the map to see how greenness (NDVI) and land surface temperature (LST) change along it. The app uses Landsat 8/9 imagery and Sentinel-2 land cover from Esri Living Atlas.
+Urban Transect is a ArcGIS Maps SDK for JavaScript app for exploring NDVI and land surface temperature (LST) measured by Landsat along a transect anywhere in the world. The app uses Landsat 8/9 imagery and Sentinel-2 land cover from Esri Living Atlas.
 
 Built with React, TypeScript, Vite, Calcite Design System, and the ArcGIS Maps SDK for JavaScript.
 
 ## Features
 
 - **Map and drawing:** Search for a place, switch basemaps, and draw a multi-vertex transect. The total distance is shown along the line on the map. Double-click or press Enter to finish.
-- **Layers:** Open the layer list to show or hide the Landsat imagery layer and the Sentinel-2 land-cover layer. Both are off by default.
+- **Layers:** Open the layer list to show or hide the Landsat imagery layer and the Sentinel-2 land-cover layer. Both are off by default. After a transect is drawn, the layer list also shows two display layers: **NDVI (visualization)** and **Surface temperature (visualization)**. These use the service raster function templates to color NDVI and surface temperature (°C). They follow the chart date, month, cloud-cover, and Tier 1 filters, and both are off by default. They are for display only; the chart analysis still uses the sampled bands.
 - **Filters:** Pick a start date, end date, months, cloud-cover limit, and point spacing (30–300 m).
 - **NDVI and LST charts:** Each chart shows a mean line and a shaded mean ± 1 SD band. The NDVI axis runs from -1 to 1. A **Smooth lines** checkbox is on by default and switches curve smoothing on or off. The LST axis fits the plotted values with slight padding above and below. Hover the chart to highlight the matching point on the map.
 - **Land cover:** A Sentinel-2 10 m land-cover bar sits below the chart. It uses the latest yearly layer in the selected date range. A centered legend lists the classes along the transect.

@@ -451,21 +451,31 @@ export function App() {
     );
 
   const canDraw = mapReady && !isDrawing;
+  const visualizationFilters =
+    transect && debouncedFilters && !validateFilters(debouncedFilters)
+      ? debouncedFilters
+      : null;
+
+  const usedSceneCount = analysis.sceneCount - analysis.failedScenes.length;
+  const sceneUsageText =
+    analysis.status === "success" && analysis.sceneCount > 0
+      ? `${usedSceneCount}/${analysis.sceneCount} scenes used`
+      : null;
+
+  const drawButton = (
+    <calcite-button
+      scale="m"
+      iconStart="pencil"
+      disabled={!canDraw}
+      onClick={handleDrawClick}
+    >
+      {isDrawing ? "Drawing…" : "Draw transect"}
+    </calcite-button>
+  );
 
   let chartContent: React.ReactNode;
 
-  if (!transect) {
-    chartContent = (
-      <div className="state state--empty">
-        <p>
-          Draw a line on the map to see NDVI and LST transects.
-        </p>
-        <p className="state__hint">
-          Click the map to add vertices; double-click or press Enter to finish.
-        </p>
-      </div>
-    );
-  } else if (analysis.status === "running") {
+  if (analysis.status === "running") {
     chartContent = (
       <div className="state state--loading">
         <calcite-loader inline label={progressText(analysis.progress)} />
@@ -502,34 +512,22 @@ export function App() {
       </div>
     );
   } else if (hasChart) {
-    chartContent = (
-      <>
-        {analysis.failedScenes.length > 0 && (
-          <calcite-notice kind="warning" open scale="s">
-            <div slot="message">
-              {analysis.failedScenes.length} of {analysis.sceneCount} scenes
-              could not be sampled. The chart uses the remaining scenes.
-            </div>
-          </calcite-notice>
-        )}
-        {hasAnyValue ? (
-          <TransectChart
-            results={analysis.results}
-            landCover={landCover}
-            smooth={smoothLines}
-            onHoverPoint={setHoveredPoint}
-          />
-        ) : (
-          <calcite-notice kind="warning" open scale="s">
-            <div slot="title">No valid observations</div>
-            <div slot="message">
-              Scenes matched the filters, but no clear, valid pixels were
-              found along this transect. Try a wider date range or
-              cloud-cover threshold.
-            </div>
-          </calcite-notice>
-        )}
-      </>
+    chartContent = hasAnyValue ? (
+      <TransectChart
+        results={analysis.results}
+        landCover={landCover}
+        smooth={smoothLines}
+        onHoverPoint={setHoveredPoint}
+      />
+    ) : (
+      <calcite-notice kind="warning" open scale="s">
+        <div slot="title">No valid observations</div>
+        <div slot="message">
+          Scenes matched the filters, but no clear, valid pixels were
+          found along this transect. Try a wider date range or
+          cloud-cover threshold.
+        </div>
+      </calcite-notice>
     );
   } else {
     chartContent = (
@@ -549,6 +547,7 @@ export function App() {
         drawRequestId={drawRequestId}
         presetRequest={presetRequest}
         hoveredPoint={hoveredPoint}
+        visualizationFilters={visualizationFilters}
         onReady={handleMapReady}
         onTransectComplete={handleTransectComplete}
         onDrawingChange={setIsDrawing}
@@ -658,8 +657,8 @@ export function App() {
       </div>
 
       <section className="bottom-panel" aria-label="Transect analysis">
+        <div className="bottom-panel__layout">
         <header className="bottom-panel__header">
-          <div className="bottom-panel__header-row">
             <div className="controls">
             <div className="control-field control-field--preset">
               <span className="control-field__label">Preset transect</span>
@@ -748,43 +747,36 @@ export function App() {
                 oncalciteSliderInput={handleSpacingInput}
               />
             </div>
-            <calcite-button
-              scale="s"
-              iconStart="pencil"
-              disabled={!canDraw}
-              onClick={handleDrawClick}
-            >
-              {isDrawing ? "Drawing…" : "Draw transect"}
-              </calcite-button>
             </div>
-            <div
-              className="chart-option"
-              title="Draw smooth curves on the chart lines"
-            >
-              <calcite-checkbox
+            <div className="bottom-panel__options">
+              <div
+                className="chart-option"
+                title="Draw smooth curves on the chart lines"
+              >
+                <calcite-checkbox
+                  scale="s"
+                  checked={smoothLines}
+                  labelText="Smooth lines"
+                  oncalciteCheckboxChange={handleSmoothChange}
+                />
+              </div>
+              <calcite-button
+                className="bottom-panel__toggle"
                 scale="s"
-                checked={smoothLines}
-                labelText="Smooth lines"
-                oncalciteCheckboxChange={handleSmoothChange}
+                appearance="transparent"
+                kind="neutral"
+                iconStart={chartCollapsed ? "chevronUp" : "chevronDown"}
+                aria-expanded={!chartCollapsed}
+                aria-controls="chart-panel-body"
+                aria-label={
+                  chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
+                }
+                title={
+                  chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
+                }
+                onClick={() => setChartCollapsed((collapsed) => !collapsed)}
               />
             </div>
-            <calcite-button
-              className="bottom-panel__toggle"
-              scale="s"
-              appearance="transparent"
-              kind="neutral"
-              iconStart={chartCollapsed ? "chevronUp" : "chevronDown"}
-              aria-expanded={!chartCollapsed}
-              aria-controls="chart-panel-body"
-              aria-label={
-                chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
-              }
-              title={
-                chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
-              }
-              onClick={() => setChartCollapsed((collapsed) => !collapsed)}
-            />
-          </div>
 
           {filtersError && (
             <div className="message message--error" role="alert">
@@ -801,9 +793,35 @@ export function App() {
 
         {!chartCollapsed && (
           <div className="bottom-panel__body" id="chart-panel-body">
-            {chartContent}
+            {!transect ? (
+              <div className="chart-prompt">
+                <div className="state state--empty">
+                  <p>
+                    Draw a line on the map to see NDVI and LST transects.
+                  </p>
+                  <p className="state__hint">
+                    Click the map to add vertices; double-click or press Enter
+                    to finish.
+                  </p>
+                </div>
+                {drawButton}
+              </div>
+            ) : (
+              <>
+                <div className="chart-toolbar">
+                  {drawButton}
+                  {sceneUsageText && (
+                    <span className="chart-toolbar__usage">
+                      {sceneUsageText}
+                    </span>
+                  )}
+                </div>
+                {chartContent}
+              </>
+            )}
           </div>
         )}
+        </div>
       </section>
 
       <calcite-dialog

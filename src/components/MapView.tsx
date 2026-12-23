@@ -23,7 +23,11 @@ import {
   polylineMetrics,
   toLonLatPath,
 } from "../lib/geo";
-import type { LonLat } from "../types";
+import type { AnalysisFilters, LonLat } from "../types";
+import {
+  createVisualizationLayers,
+  updateVisualizationFilters,
+} from "../services/landsat/visualization";
 
 export type MapViewProps = {
   serviceUrl: string;
@@ -35,6 +39,8 @@ export type MapViewProps = {
   presetRequest: { id: number; vertices: LonLat[] } | null;
   /** Sample point currently hovered in the chart, highlighted on the map. */
   hoveredPoint: { lon: number; lat: number } | null;
+  /** Applied filters when a transect exists; null removes the display layers. */
+  visualizationFilters: AnalysisFilters | null;
   onReady: () => void;
   onTransectComplete: (vertices: LonLat[]) => void;
   onDrawingChange: (drawing: boolean) => void;
@@ -51,6 +57,7 @@ export function MapView({
   drawRequestId,
   presetRequest,
   hoveredPoint,
+  visualizationFilters,
   onReady,
   onTransectComplete,
   onDrawingChange,
@@ -65,6 +72,8 @@ export function MapView({
   const highlightLayerRef = useRef<GraphicsLayer | null>(null);
   const highlightGraphicRef = useRef<Graphic | null>(null);
   const hybridLabelsRef = useRef<VectorTileLayer | null>(null);
+  const visualizationLayersRef = useRef<ImageryLayer[] | null>(null);
+  const mapRef = useRef<EsriMap | null>(null);
   const viewRef = useRef<EsriMapView | null>(null);
   const basemapIdRef = useRef(basemapId);
   basemapIdRef.current = basemapId;
@@ -110,6 +119,7 @@ export function MapView({
 
     initializedRef.current = true;
     viewRef.current = view;
+    mapRef.current = map;
 
     view.center = HONG_KONG_VIEW.center;
     view.zoom = HONG_KONG_VIEW.zoom;
@@ -354,6 +364,40 @@ export function MapView({
 
     void view.goTo(polyline, { animate: true }).catch(() => {});
   }, [presetRequest]);
+
+  // Add the template display layers below the Landsat imagery layer when a
+  // transect exists, and keep their scene filter in sync with the chart.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const existing = visualizationLayersRef.current;
+    const removeExisting = () => {
+      if (!existing) return;
+      for (const layer of existing) {
+        if (map.layers.includes(layer)) map.remove(layer);
+      }
+      visualizationLayersRef.current = null;
+    };
+
+    if (!visualizationFilters) {
+      removeExisting();
+      return;
+    }
+
+    if (existing && existing.every((layer) => map.layers.includes(layer))) {
+      updateVisualizationFilters(existing, visualizationFilters);
+      return;
+    }
+
+    removeExisting();
+    const layers = createVisualizationLayers(serviceUrl, visualizationFilters);
+    const labels = hybridLabelsRef.current;
+    const baseIndex =
+      labels && map.layers.includes(labels) ? map.layers.indexOf(labels) + 1 : 0;
+    layers.forEach((layer, offset) => map.add(layer, baseIndex + offset));
+    visualizationLayersRef.current = layers;
+  }, [visualizationFilters, serviceUrl]);
 
   useEffect(() => {
     if (drawRequestId <= 0) return;

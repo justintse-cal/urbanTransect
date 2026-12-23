@@ -175,29 +175,40 @@ body {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
 }
 
-.bottom-panel__header {
+.bottom-panel__layout {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: stretch;
+  gap: 16px;
+  min-width: 0;
 }
 
-.bottom-panel__header-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+.bottom-panel__header {
+  flex: 0 0 20%;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: clamp(215px, 32vh, 280px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
   scrollbar-width: thin;
 }
 
 .controls {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
-  flex-wrap: nowrap;
-  align-items: flex-end;
-  gap: 8px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.bottom-panel__options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .bottom-panel__toggle {
@@ -209,37 +220,37 @@ body {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  align-self: flex-end;
   height: 24px;
   white-space: nowrap;
 }
 
 .control-field {
-  flex: 0 0 160px;
+  flex: 0 0 auto;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 132px;
+  min-width: 0;
 }
 
 .control-field calcite-input-date-picker {
   display: block;
   width: 100%;
+  min-width: 0;
 }
 
-.control-field--slider {
-  flex: 1 0 160px;
-  min-width: 130px;
+.control-field calcite-slider {
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
-.control-field--months {
-  flex: 0 0 280px;
-  min-width: 240px;
-}
-
+.control-field--slider,
+.control-field--months,
 .control-field--preset {
-  flex: 0 0 180px;
-  min-width: 160px;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
 }
 
 .month-select {
@@ -269,12 +280,42 @@ body {
 }
 
 .bottom-panel__body {
+  flex: 1 1 80%;
+  min-width: 0;
   min-height: 190px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
-  padding-top: 6px;
+}
+
+.chart-prompt {
+  flex: 1 1 auto;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.chart-prompt .state {
+  min-height: 0;
+}
+
+.chart-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.chart-toolbar__usage {
+  margin-left: auto;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: #555555;
+  white-space: nowrap;
 }
 
 .chart-block {
@@ -447,6 +488,14 @@ body {
     bottom: 8px;
     width: calc(100% - 16px);
     padding: 10px;
+  }
+
+  .bottom-panel__layout {
+    gap: 10px;
+  }
+
+  .bottom-panel__header {
+    max-height: clamp(205px, 34vh, 265px);
   }
 
   .bottom-panel__body {
