@@ -34,6 +34,11 @@ import {
 } from "./lib/basemaps";
 import { sampleTransect } from "./lib/transect";
 import {
+  presetToLonLatPath,
+  TRANSECT_PRESETS,
+  type TransectPreset,
+} from "./lib/transectPresets";
+import {
   analyzeTransect,
   isAbortError,
 } from "./services/landsat/analyzeTransect";
@@ -171,6 +176,14 @@ export function App() {
   const [isDrawing, setIsDrawing] = useState(false);
   const [drawRequestId, setDrawRequestId] = useState(0);
   const [runNonce, setRunNonce] = useState(0);
+  const [selectedPresetName, setSelectedPresetName] = useState<string | null>(
+    null,
+  );
+  const [presetRequest, setPresetRequest] = useState<{
+    id: number;
+    vertices: LonLat[];
+  } | null>(null);
+  const presetRequestIdRef = useRef(0);
 
   const [analysis, setAnalysis] = useState<AnalysisState>(() =>
     createIdleAnalysis(),
@@ -204,6 +217,7 @@ export function App() {
 
   const handleTransectComplete = useCallback(
     (vertices: LonLat[]) => {
+      setSelectedPresetName(null);
       setTransect(vertices);
       // Run immediately after a new transect is drawn when the filters are valid.
       if (!validateFilters(filters)) {
@@ -216,6 +230,34 @@ export function App() {
 
   const handleDrawClick = useCallback(() => {
     setDrawRequestId((value) => value + 1);
+  }, []);
+
+  const handlePresetChange = useCallback((event: Event) => {
+    const name = readStringValue(event);
+    const preset: TransectPreset | undefined = TRANSECT_PRESETS.find(
+      (entry) => entry.name === name,
+    );
+    if (!preset) {
+      setSelectedPresetName(null);
+      return;
+    }
+
+    const vertices = presetToLonLatPath(preset);
+    const defaults = {
+      ...DEFAULT_FILTERS,
+      months: [...DEFAULT_FILTERS.months],
+    };
+
+    setSelectedPresetName(preset.name);
+    setFilters(defaults);
+    setDebouncedFilters({ ...defaults, months: [...defaults.months] });
+    setSpacingMeters(DEFAULT_SAMPLE_SPACING_METERS);
+    setDebouncedSpacing(DEFAULT_SAMPLE_SPACING_METERS);
+    setTransect(vertices);
+    setPresetRequest({
+      id: ++presetRequestIdRef.current,
+      vertices,
+    });
   }, []);
 
   const handleSmoothChange = useCallback((event: Event) => {
@@ -505,6 +547,7 @@ export function App() {
         serviceUrl={LANDSAT_SERVICE_URL}
         basemapId={activeBasemapId}
         drawRequestId={drawRequestId}
+        presetRequest={presetRequest}
         hoveredPoint={hoveredPoint}
         onReady={handleMapReady}
         onTransectComplete={handleTransectComplete}
@@ -618,6 +661,27 @@ export function App() {
         <header className="bottom-panel__header">
           <div className="bottom-panel__header-row">
             <div className="controls">
+            <div className="control-field control-field--preset">
+              <span className="control-field__label">Preset transect</span>
+              <calcite-combobox
+                className="month-select"
+                scale="s"
+                label="Preset transect"
+                placeholder="Select a preset"
+                selectionMode="single"
+                value={selectedPresetName ?? ""}
+                oncalciteComboboxChange={handlePresetChange}
+              >
+                {TRANSECT_PRESETS.map((preset) => (
+                  <calcite-combobox-item
+                    key={preset.name}
+                    value={preset.name}
+                    heading={preset.name}
+                    selected={selectedPresetName === preset.name}
+                  />
+                ))}
+              </calcite-combobox>
+            </div>
             <div className="control-field">
               <span className="control-field__label">Start date</span>
               <calcite-input-date-picker
@@ -752,10 +816,9 @@ export function App() {
       >
         <div className="about">
           <p>
-            Urban Transect is a map-centric ArcGIS Maps SDK for JavaScript app
-            for exploring NDVI and land surface temperature (LST) along a
-            transect in Hong Kong. Draw a line on the map to sample a per-pixel
-            temporal mean and standard deviation at points along it.
+            Urban Transect is a ArcGIS Maps SDK for JavaScript app
+            for exploring NDVI and land surface temperature (LST) measured by Landsat along a
+            transect anywhere in the world.
           </p>
 
           <section>
@@ -772,8 +835,7 @@ export function App() {
             <h2>Method</h2>
             <p>
               NDVI = (Band {BAND_NUMBER.nir} NIR − Band {BAND_NUMBER.red} Red)
-              / (Band {BAND_NUMBER.nir} NIR + Band {BAND_NUMBER.red} Red),
-              computed from surface reflectance.
+              / (Band {BAND_NUMBER.nir} NIR + Band {BAND_NUMBER.red} Red)
             </p>
             <p>
               LST (°C) = Band {BAND_NUMBER.surfaceTemp} Surface Temperature
@@ -784,17 +846,8 @@ export function App() {
               clear (fill, dilated cloud, cirrus, cloud, cloud shadow; snow and
               water are kept). LST also requires Band {BAND_NUMBER.surfaceTempQa}{" "}
               Surface Temperature QA &gt; 0 (uncertainty in Kelvin, 0.01
-              scale). Band assignments are fixed and not user configurable.
+              scale).
             </p>
-            <ul>
-              <li>Band {BAND_NUMBER.red} — Red</li>
-              <li>Band {BAND_NUMBER.nir} — NIR</li>
-              <li>Band {BAND_NUMBER.pixelQa} — Pixel QA</li>
-              <li>
-                Band {BAND_NUMBER.surfaceTemp} — Surface Temperature (Kelvin)
-              </li>
-              <li>Band {BAND_NUMBER.surfaceTempQa} — Surface Temperature QA</li>
-            </ul>
           </section>
 
           <section>
@@ -805,12 +858,7 @@ export function App() {
               8/9). Each selected scene is sampled at every point, and valid
               observations are reduced per point to a mean and a sample
               standard deviation for NDVI and LST. The chart draws the mean
-              line and a shaded mean ± 1 SD band. Each y-axis fits the plotted
-              band and line, with a small padding below the lowest and above
-              the highest plotted value. Turn Smooth lines on or off in the
-              chart panel; smoothing changes the curve only, not the values.
-              While a line is drawn or after it is finished, its total distance
-              is shown along the line on the map.
+              line and a shaded mean ± 1 SD band.
             </p>
           </section>
 
@@ -820,9 +868,7 @@ export function App() {
               Sentinel-2 10 m Land Cover from Esri Living Atlas of the World.
               The bar below the chart uses the latest annual layer whose year
               is inside the selected date range. It is sampled at the same
-              transect points as the chart. The legend lists only classes
-              present along the transect. The layer is also in the Layer list,
-              off by default.
+              transect points as the chart.
             </p>
           </section>
 

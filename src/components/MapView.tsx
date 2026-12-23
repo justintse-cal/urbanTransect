@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
 import Graphic from "@arcgis/core/Graphic.js";
 import Point from "@arcgis/core/geometry/Point.js";
+import Polyline from "@arcgis/core/geometry/Polyline.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
 import ImageryLayer from "@arcgis/core/layers/ImageryLayer.js";
 import type VectorTileLayer from "@arcgis/core/layers/VectorTileLayer.js";
 import SketchViewModel from "@arcgis/core/widgets/Sketch/SketchViewModel.js";
-import type Polyline from "@arcgis/core/geometry/Polyline.js";
 import type EsriMap from "@arcgis/core/Map.js";
 import type EsriMapView from "@arcgis/core/views/MapView.js";
 import "@arcgis/map-components/components/arcgis-map";
@@ -31,6 +31,8 @@ export type MapViewProps = {
   basemapId: BasemapId;
   /** Increment to start a new polyline draw. */
   drawRequestId: number;
+  /** Preset transect to show and fit on the map. */
+  presetRequest: { id: number; vertices: LonLat[] } | null;
   /** Sample point currently hovered in the chart, highlighted on the map. */
   hoveredPoint: { lon: number; lat: number } | null;
   onReady: () => void;
@@ -47,6 +49,7 @@ export function MapView({
   serviceUrl,
   basemapId,
   drawRequestId,
+  presetRequest,
   hoveredPoint,
   onReady,
   onTransectComplete,
@@ -62,6 +65,7 @@ export function MapView({
   const highlightLayerRef = useRef<GraphicsLayer | null>(null);
   const highlightGraphicRef = useRef<Graphic | null>(null);
   const hybridLabelsRef = useRef<VectorTileLayer | null>(null);
+  const viewRef = useRef<EsriMapView | null>(null);
   const basemapIdRef = useRef(basemapId);
   basemapIdRef.current = basemapId;
   const callbacksRef = useRef({ onReady, onTransectComplete, onDrawingChange });
@@ -105,6 +109,7 @@ export function MapView({
     if (!view || !map) return;
 
     initializedRef.current = true;
+    viewRef.current = view;
 
     view.center = HONG_KONG_VIEW.center;
     view.zoom = HONG_KONG_VIEW.zoom;
@@ -290,6 +295,65 @@ export function MapView({
     layer.add(graphic);
     highlightGraphicRef.current = graphic;
   }, [hoveredPoint]);
+
+  useEffect(() => {
+    const request = presetRequest;
+    if (!request || request.vertices.length < 2) return;
+    const layer = layerRef.current;
+    const view = viewRef.current;
+    if (!layer || !view) return;
+
+    sketchRef.current?.cancel();
+
+    for (const graphic of [...layer.graphics.toArray()]) {
+      layer.remove(graphic);
+    }
+    distanceLabelRef.current = null;
+
+    const vertices = request.vertices;
+    const polyline = new Polyline({
+      paths: [[...vertices]],
+      spatialReference: { wkid: 4326 },
+    });
+    const graphic = new Graphic({
+      geometry: polyline,
+      symbol: {
+        type: "simple-line",
+        color: [0, 112, 255, 1],
+        width: 3,
+      },
+    });
+    layer.add(graphic);
+    lastTransectGraphicRef.current = graphic;
+
+    const labelLayer = distanceLayerRef.current;
+    if (labelLayer) {
+      if (distanceLabelRef.current) {
+        labelLayer.remove(distanceLabelRef.current);
+      }
+      const { lengthM, midpoint } = polylineMetrics(vertices);
+      if (midpoint && lengthM > 0) {
+        const label = new Graphic({
+          geometry: new Point({ longitude: midpoint[0], latitude: midpoint[1] }),
+          symbol: {
+            type: "text",
+            text: formatDistanceMeters(lengthM),
+            color: "#0b3d91",
+            haloColor: "#ffffff",
+            haloSize: 2,
+            font: { size: 12, weight: "bold", family: "sans-serif" },
+            horizontalAlignment: "center",
+            verticalAlignment: "bottom",
+            yoffset: 10,
+          },
+        });
+        labelLayer.add(label);
+        distanceLabelRef.current = label;
+      }
+    }
+
+    void view.goTo(polyline, { animate: true }).catch(() => {});
+  }, [presetRequest]);
 
   useEffect(() => {
     if (drawRequestId <= 0) return;

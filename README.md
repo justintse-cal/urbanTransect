@@ -13,6 +13,10 @@ Built with React, TypeScript, Vite, Calcite Design System, and the ArcGIS Maps S
 - **Land cover:** A Sentinel-2 10 m land-cover bar sits below the chart. It uses the latest yearly layer in the selected date range. A centered legend lists the classes along the transect.
 - **Loading:** A spinner shows while sampling runs. The chart appears when the calculation is done.
 
+## Preset transects
+
+Pick a preset in the **Preset transect** list to load its line and reset the analysis filters to their defaults. Presets are defined in `src/lib/transectPresets.ts`. To add one, copy the template block in that file into `TRANSECT_PRESETS` and enter only the `name`, `start` and `end` latitude/longitude.
+
 ## Data
 
 - **Landsat:** Collection 2 Level-2, Landsat 8 and 9, Tier 1, from the Esri Living Atlas `LandsatC2L2` image service.

@@ -237,6 +237,11 @@ body {
   min-width: 240px;
 }
 
+.control-field--preset {
+  flex: 0 0 180px;
+  min-width: 160px;
+}
+
 .month-select {
   display: block;
   width: 100%;
