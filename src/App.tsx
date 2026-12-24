@@ -656,7 +656,23 @@ export function App() {
         </div>
       </div>
 
-      <section className="bottom-panel" aria-label="Transect analysis">
+      <section
+        className={`bottom-panel${chartCollapsed ? " bottom-panel--collapsed" : ""}`}
+        aria-label="Transect analysis"
+      >
+        <calcite-button
+          className="bottom-panel__toggle"
+          scale="m"
+          appearance="transparent"
+          kind="neutral"
+          iconStart={chartCollapsed ? "chevronUp" : "chevronDown"}
+          aria-expanded={!chartCollapsed}
+          aria-controls="chart-panel-body"
+          aria-label={chartCollapsed ? "Expand panel" : "Collapse panel"}
+          title={chartCollapsed ? "Expand panel" : "Collapse panel"}
+          onClick={() => setChartCollapsed((collapsed) => !collapsed)}
+        />
+        {!chartCollapsed && (
         <div className="bottom-panel__layout">
         <header className="bottom-panel__header">
             <div className="controls">
@@ -760,22 +776,6 @@ export function App() {
                   oncalciteCheckboxChange={handleSmoothChange}
                 />
               </div>
-              <calcite-button
-                className="bottom-panel__toggle"
-                scale="s"
-                appearance="transparent"
-                kind="neutral"
-                iconStart={chartCollapsed ? "chevronUp" : "chevronDown"}
-                aria-expanded={!chartCollapsed}
-                aria-controls="chart-panel-body"
-                aria-label={
-                  chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
-                }
-                title={
-                  chartCollapsed ? "Expand chart panel" : "Collapse chart panel"
-                }
-                onClick={() => setChartCollapsed((collapsed) => !collapsed)}
-              />
             </div>
 
           {filtersError && (
@@ -791,8 +791,7 @@ export function App() {
           )}
         </header>
 
-        {!chartCollapsed && (
-          <div className="bottom-panel__body" id="chart-panel-body">
+        <div className="bottom-panel__body" id="chart-panel-body">
             {!transect ? (
               <div className="chart-prompt">
                 <div className="state state--empty">
@@ -820,8 +819,8 @@ export function App() {
               </>
             )}
           </div>
-        )}
         </div>
+        )}
       </section>
 
       <calcite-dialog

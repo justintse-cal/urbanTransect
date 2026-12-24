@@ -212,8 +212,31 @@ body {
 }
 
 .bottom-panel__toggle {
-  flex: 0 0 auto;
-  align-self: flex-start;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.bottom-panel--collapsed {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.bottom-panel--collapsed .bottom-panel__toggle {
+  pointer-events: auto;
 }
 
 .chart-option {
