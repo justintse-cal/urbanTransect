@@ -1,5 +1,7 @@
 # Urban Transect — NDVI & Land Surface Temperature
 
+![App screenshot](docs/hkg.png)
+
 Urban Transect is a ArcGIS Maps SDK for JavaScript app for exploring NDVI and land surface temperature (LST) measured by Landsat along a transect anywhere in the world. The app uses Landsat 8/9 imagery and Sentinel-2 land cover from Esri Living Atlas.
 
 Built with React, TypeScript, Vite, Calcite Design System, and the ArcGIS Maps SDK for JavaScript.
